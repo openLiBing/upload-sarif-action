@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { resolveReportFiles } = require('../index.js');
+const { resolveReportFiles } = require('../src/index.js');
 
 test('目录模式: 扫描目录下所有 .md/.markdown', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'glob-dir-'));

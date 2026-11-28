@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { resolveSourceFile, enrichRegionSnippet } = require('../index.js');
+const { resolveSourceFile, enrichRegionSnippet } = require('../src/index.js');
 
 // ============================================================
 // 回归缺口 1：符号链接绕过 sourceRoots 边界（#18/#16 补齐）

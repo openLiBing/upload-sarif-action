@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { enrichRegionSnippet } = require('../index.js');
+const { enrichRegionSnippet } = require('../src/index.js');
 
 /** 构造 10 行源码 + 单 result SARIF，uri 相对 sourceRoot */
 function setup(fileContentLines, startLine, extra = {}) {

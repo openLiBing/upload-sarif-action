@@ -11,7 +11,7 @@ export default [
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    // 递归覆盖全部源码模块（原 ["src/**/*.js"] 只覆盖 src，test/ 与根目录 zip.js 拿不到语言环境）
+    // 递归覆盖 src/ 与 test/ 全部 .js（原 ["src/**/*.js"] 使 test/ 拿不到语言环境）
     files: ["**/*.js"],
     languageOptions: {
       ecmaVersion: 2022,

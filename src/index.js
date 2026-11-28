@@ -1,6 +1,6 @@
 'use strict';
 
-const { installFetchPolyfill } = require('./src/util/fetchPolyfill');
+const { installFetchPolyfill } = require('./util/fetchPolyfill');
 // GitCode 插件 runtime 为 node16，无全局 fetch；注入最小 polyfill，否则
 // OIDC SDK 会回退 require('undici') 导致 "Cannot find module 'undici'"。
 installFetchPolyfill();
@@ -11,11 +11,11 @@ const path = require('path');
 const os = require('os');
 const ObsClient = require('esdk-obs-nodejs');
 
-const CodeCheckReportParser = require('./src/parser/CodeCheckReportParser');
-const SarifGenerator = require('./src/sarif/SarifGenerator');
-const SarifNormalizer = require('./src/sarif/SarifNormalizer');
-const SarifUriNormalizer = require('./src/sarif/SarifUriNormalizer');
-const CodeArtsCheckApi = require('./src/api/CodeArtsCheckApi');
+const CodeCheckReportParser = require('./parser/CodeCheckReportParser');
+const SarifGenerator = require('./sarif/SarifGenerator');
+const SarifNormalizer = require('./sarif/SarifNormalizer');
+const SarifUriNormalizer = require('./sarif/SarifUriNormalizer');
+const CodeArtsCheckApi = require('./api/CodeArtsCheckApi');
 
 // OIDC 签名 SDK：APIG V11-HMAC-SHA256 签名 + HTTPS 请求 + 自包含 OIDC 换证。
 // getCredentials() 通过 Actions 兼容流水线环境变量（ACTIONS_ID_TOKEN_REQUEST_URL/TOKEN）
@@ -38,7 +38,7 @@ const OIDC_API_PREFIX = '/action-api'; // OIDC 回调路径前缀（网关 IAM �
 const CALLBACK_PATH = '/codescan/v1/result/receive';
 // 业务功能性公网端点集中配置（#10 方案 B），默认值见 src/config/endpoints.js；
 // 可通过同名环境变量覆盖（环境切换不改源码）。
-const ENDPOINTS = require('./src/config/endpoints');
+const ENDPOINTS = require('./config/endpoints');
 const OIDC_PROD_BASE = process.env.OIDC_PROD_BASE || ENDPOINTS.OIDC_PROD_BASE;
 const OIDC_BETA_BASE = process.env.OIDC_BETA_BASE || ENDPOINTS.OIDC_BETA_BASE;
 
