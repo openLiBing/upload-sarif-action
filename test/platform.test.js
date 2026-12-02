@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const INDEX_PATH = require.resolve('../index.js');
+const INDEX_PATH = require.resolve('../src/index.js');
 const ENV_PATTERN = /^(GITHUB_|ATOMGIT_|INPUT_|OBS_|STEP_OUTPUT$|WORKSPACE$|GIT_REPOSITORY$|PIPELINE_NAME$)/;
 
 /**

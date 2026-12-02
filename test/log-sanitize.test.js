@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { sanitizeLogValue, cleanupConvertFiles } = require('../index.js');
+const { sanitizeLogValue, cleanupConvertFiles } = require('../src/index.js');
 
 // ============================================================
 // #31 日志注入：外部可控内容拼进日志行时可携带 \r\n 伪造日志行。

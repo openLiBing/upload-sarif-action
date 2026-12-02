@@ -123,7 +123,7 @@ test('真实样例: codearts-check.sarif 规范化为 13 条问题且每条结�
 });
 
 test('真实样例: 经 convertReportFile 输出文件可被后端路径消费', () => {
-  const { convertReportFile } = require('../index.js');
+  const { convertReportFile } = require('../src/index.js');
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'normalizer-'));
   const fixture = path.join(__dirname, 'fixtures', 'codearts-check.sarif');
   const { outPath, issueCount } = convertReportFile(fixture, outDir);

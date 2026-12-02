@@ -4,7 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 
-const { convertReportFile } = require('../index.js');
+const { convertReportFile } = require('../src/index.js');
 
 const FIXTURE = path.join(
   __dirname,
