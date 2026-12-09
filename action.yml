@@ -1,5 +1,5 @@
 name: "openlibing-upload-sarif"
-version: 1.0.2
+version: 1.0.3
 author: "test-devops"
 description: "统一 SARIF 上传插件：将任意工具产出的 SARIF、CodeArts 代码检查报告(Markdown/原生 SARIF)或 CodeArts Check API 拉取的问题明细转换为 SARIF 并上传到 OBS 生成构建产物 JSON（OIDC 认证，SDK 自包含换证，无需 huaweicloud-oidc-auth 插件）"
 
@@ -119,6 +119,42 @@ inputs:
     layout:
       type: "input"
       label: "环境类型"
+      extend_prop:
+        visible_conditions: []
+        disabled_conditions: []
+      validation:
+        required_message: ""
+  repository:
+    description: "目标仓标识（可选，与 checkout 参数同名），两种形态：完整 .git URL（如 https://gitcode.com/owner/repo.git，GitCode 形态）或 owner/name 短写（GitHub checkout 同口径）。非空时作为回调 repoUrl 与 OBS 路径仓名：完整 URL 剥内嵌凭证与尾部斜杠；短写按扫描根 git remote 的 host 拼完整 URL（推断不出按平台上下文兜底）。非上述两种形态即报错。缺省时沿用平台上下文（单仓既有行为）"
+    required: false
+    default: ""
+    layout:
+      type: "input"
+      label: "目标仓（多仓模式）"
+      extend_prop:
+        visible_conditions: []
+        disabled_conditions: []
+      validation:
+        required_message: ""
+  ref:
+    description: "目标仓引用（可选，与 checkout 参数同名），支持分支 / tag / commitId 三形态。非空时作为回调 branch 的归因输入：分支名原样上报；tag / commitId 先解析为该提交所属分支再上报（规则：分支顶端命中 → 默认分支 → 字典序首个，候选见 [branch] 日志；浅克隆候选为空时补一次 fetch --unshallow 后重查），解析不到回落平台分支并告警。ref 须为合法 git 引用名，非法值不进入 git 参数。缺省时单仓沿用平台上下文，多仓模式从扫描根 git 元数据推断；无 git 上下文（产物模式）时按传入值上报"
+    required: false
+    default: ""
+    layout:
+      type: "input"
+      label: "目标仓引用（多仓模式）"
+      extend_prop:
+        visible_conditions: []
+        disabled_conditions: []
+      validation:
+        required_message: ""
+  path:
+    description: "扫描根目录（可选，与 checkout 参数同名），相对 workspace 的路径。缺省为 workspace（现行为；'./' 与 '.' 视同未提供）。用于 git 归因推断、SARIF uri 归一化根与 source_path 兜底根；目录不存在或解析到工作区外即报错"
+    required: false
+    default: ""
+    layout:
+      type: "input"
+      label: "扫描根目录（多仓模式）"
       extend_prop:
         visible_conditions: []
         disabled_conditions: []

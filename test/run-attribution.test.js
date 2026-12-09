@@ -1,0 +1,175 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const Module = require('module');
+const { execFileSync } = require('child_process');
+
+const INDEX_PATH = require.resolve('../src/index.js');
+const FIXTURE_SARIF = path.join(__dirname, 'fixtures', 'codearts-check.sarif');
+const ENV_PATTERN = /^(GITHUB_|ATOMGIT_|INPUT_|OBS_|STEP_OUTPUT$|WORKSPACE$|GIT_REPOSITORY$|PIPELINE_NAME$)/;
+
+/** 以桩模块加载 index.js：OIDC 换证与 OBS 上传全部走内存桩，记录回调 payload 与 OBS key */
+function loadIndexWithStubs(env, state) {
+  for (const key of Object.keys(process.env)) {
+    if (ENV_PATTERN.test(key)) {
+      delete process.env[key];
+    }
+  }
+  Object.assign(process.env, env || {});
+
+  const originalLoad = Module._load;
+  Module._load = function patched(request, parent, isMain) {
+    if (request === '@openlibing/huaweicloud-oidc-client') {
+      return {
+        V11Signer: class {
+          sign() {
+            return { 'X-Test-Sign': '1' };
+          }
+        },
+        sendRequest: async (method, url, headers, body) => {
+          state.callbackUrl = url;
+          state.callbackPayload = JSON.parse(body);
+          return { status: 200, data: { code: 200, msg: 'ok' } };
+        },
+        getCredentials: async () => ({ accessKeyId: 'ak', secretAccessKey: 'sk', securityToken: 'st' }),
+        configure: () => ({ region: 'cn-north-4' })
+      };
+    }
+    if (request === 'esdk-obs-nodejs') {
+      return class StubObsClient {
+        putObject(params) {
+          state.putKeys.push(params.Key);
+          return Promise.resolve({ CommonMsg: { Status: 200 } });
+        }
+
+        close() {
+          return Promise.resolve();
+        }
+      };
+    }
+    return originalLoad.call(this, request, parent, isMain);
+  };
+
+  delete require.cache[INDEX_PATH];
+  const index = require(INDEX_PATH);
+  return {
+    index,
+    restore: () => {
+      Module._load = originalLoad;
+    }
+  };
+}
+
+/**
+ * 构造隔离的 git 工作区（不依赖当前 checkout 的 remote/分支，避免 CI 预合并检出导致的环境差异）：
+ * git init + 一次提交 + origin remote + 一份 SARIF fixture。
+ */
+function makeGitWorkspace(remoteUrl) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sarif-run-ws-'));
+  const git = (args) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' });
+  git(['init', '-b', 'main']);
+  git(['config', 'user.email', 'e2e@example.com']);
+  git(['config', 'user.name', 'e2e']);
+  fs.writeFileSync(path.join(dir, 'README.md'), 'e2e\n');
+  fs.mkdirSync(path.join(dir, 'reports'));
+  fs.copyFileSync(FIXTURE_SARIF, path.join(dir, 'reports', 'scan.sarif'));
+  git(['add', '.']);
+  git(['-c', 'user.email=e2e@example.com', '-c', 'user.name=e2e', 'commit', '-m', 'init']);
+  git(['remote', 'add', 'origin', remoteUrl]);
+  return {
+    dir,
+    sarif: path.join(dir, 'reports', 'scan.sarif'),
+    head: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim(),
+    cleanup: () => fs.rmSync(dir, { recursive: true, force: true })
+  };
+}
+
+test('run 接线：单仓缺省时回调与 OBS 路径保持平台上下文（零回归）', async () => {
+  const state = { putKeys: [], callbackPayload: null };
+  const ws = makeGitWorkspace('https://gitcode.com/openlibing/upload-sarif-action.git');
+  const { index, restore } = loadIndexWithStubs(
+    {
+      WORKSPACE: ws.dir,
+      INPUT_SARIF_FILE: ws.sarif,
+      ATOMGIT_REPOSITORY_URL: 'https://gitcode.com/openlibing/upload-sarif-action.git',
+      ATOMGIT_REPOSITORY: 'openlibing/upload-sarif-action',
+      ATOMGIT_REF_NAME: 'ci-main',
+      ATOMGIT_SHA: 'ci-platform-sha',
+      ATOMGIT_RUN_ID: '9001'
+    },
+    state
+  );
+  try {
+    await index.run();
+  } finally {
+    restore();
+    ws.cleanup();
+  }
+  assert.equal(state.callbackPayload.repoUrl, 'https://gitcode.com/openlibing/upload-sarif-action.git');
+  assert.equal(state.callbackPayload.branch, 'ci-main');
+  assert.equal(state.callbackPayload.commitId, 'ci-platform-sha');
+  assert.equal(state.putKeys.length, 1);
+  assert.match(state.putKeys[0], /^codeartscheck-results\/upload-sarif-action\//);
+});
+
+test('run 接线：产物模式（CI 仓被检出）显式 repository 时不取 CI 仓 HEAD/分支', async () => {
+  const state = { putKeys: [], callbackPayload: null };
+  const ws = makeGitWorkspace('https://gitcode.com/openlibing/ci.git');
+  const { index, restore } = loadIndexWithStubs(
+    {
+      WORKSPACE: ws.dir,
+      INPUT_SARIF_FILE: ws.sarif,
+      INPUT_REPOSITORY: 'https://gitcode.com/openlibing/repo-a.git',
+      INPUT_REF: 'main',
+      ATOMGIT_REPOSITORY_URL: 'https://gitcode.com/openlibing/ci.git',
+      ATOMGIT_REPOSITORY: 'openlibing/ci',
+      ATOMGIT_REF_NAME: 'ci-main',
+      ATOMGIT_SHA: 'ci-platform-sha',
+      ATOMGIT_RUN_ID: '9002'
+    },
+    state
+  );
+  try {
+    await index.run();
+  } finally {
+    restore();
+    ws.cleanup();
+  }
+  assert.equal(state.callbackPayload.repoUrl, 'https://gitcode.com/openlibing/repo-a.git');
+  assert.equal(state.callbackPayload.branch, 'main');
+  assert.equal(state.callbackPayload.commitId, 'ci-platform-sha');
+  assert.match(state.putKeys[0], /^codeartscheck-results\/repo-a\//);
+});
+
+test('run 接线：源码模式（repository 与扫描根 remote 一致）取目标仓 HEAD', async () => {
+  const state = { putKeys: [], callbackPayload: null };
+  const ws = makeGitWorkspace('https://gitcode.com/openlibing/repo-a.git');
+  const { index, restore } = loadIndexWithStubs(
+    {
+      WORKSPACE: ws.dir,
+      INPUT_SARIF_FILE: ws.sarif,
+      INPUT_REPOSITORY: 'https://gitcode.com/openlibing/repo-a.git',
+      INPUT_REF: 'main',
+      ATOMGIT_REPOSITORY_URL: 'https://gitcode.com/openlibing/ci.git',
+      ATOMGIT_REPOSITORY: 'openlibing/ci',
+      ATOMGIT_REF_NAME: 'ci-main',
+      ATOMGIT_SHA: 'ci-platform-sha',
+      ATOMGIT_RUN_ID: '9003'
+    },
+    state
+  );
+  try {
+    await index.run();
+  } finally {
+    restore();
+    ws.cleanup();
+  }
+  assert.equal(state.callbackPayload.repoUrl, 'https://gitcode.com/openlibing/repo-a.git');
+  assert.equal(state.callbackPayload.branch, 'main');
+  assert.equal(state.callbackPayload.commitId, ws.head);
+  assert.match(state.putKeys[0], /^codeartscheck-results\/repo-a\//);
+});

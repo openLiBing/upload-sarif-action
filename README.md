@@ -92,18 +92,21 @@ permissions:
 
 ## 输入参数
 
-| 参数               | 说明                                                                                                                                                                         | 必填 | 默认值 |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------ |
-| report_file        | CodeArts 代码检查结果路径：Markdown 报告（`.md/.markdown`）或 CodeArts 原生导出的 SARIF（`.sarif`），支持通配符/目录/逗号分隔多值；不传时可直接走 `codecheck_task_url` + API | 否   | -      |
-| sarif_file         | 本地任意工具的 SARIF 文件/目录路径（逗号分隔多值，目录自动扫描其中所有 `.sarif` 文件，非递归）                                                                               | 否   | -      |
-| codecheck_task_url | `codecheck_gitcode_v2` 步骤输出的 `codeCheck_task_url`，从中解析 `project_id/task_id/region/jobId`，未显式配置 `project_id/task_id` 时兜底使用                               | 否   | -      |
-| project_id         | CodeArts 项目 ID（可通过 `codecheck_task_url` 自动解析）                                                                                                                     | 否   | -      |
-| task_id            | CodeArts 检查任务 ID（可通过 `codecheck_task_url` 自动解析）                                                                                                                 | 否   | -      |
-| task_name          | CodeArts 检查任务名（可选，仅用于 SARIF 文件名与日志显示；任务定位请使用 `task_id` 或 `codecheck_task_url`）                                                                 | 否   | -      |
-| region             | CodeArts 区域（优先此参数，其次 `codecheck_task_url` 解析，再从环境变量 `CODEARTS_REGION` 等读取，最后默认 `cn-north-4`）                                                    | 否   | -      |
-| category           | 检查结果分类（用户手动传入，不传则为空）                                                                                                                                     | 否   | -      |
-| source_path        | 源码根目录（可选，逗号分隔多个）。SARIF 缺少 `region.snippet` 时按 `uri`+行号读源码补齐；不传则默认在工作区（`WORKSPACE` / `GITHUB_WORKSPACE`）下按文件名查找                | 否   | -      |
-| env_type           | 环境类型：`prod`（正式环境）/ `beta`（测试环境）                                                                                                                             | 否   | `prod` |
+| 参数               | 说明                                                                                                                                                                                   | 必填 | 默认值 |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------ |
+| report_file        | CodeArts 代码检查结果路径：Markdown 报告（`.md/.markdown`）或 CodeArts 原生导出的 SARIF（`.sarif`），支持通配符/目录/逗号分隔多值；不传时可直接走 `codecheck_task_url` + API           | 否   | -      |
+| sarif_file         | 本地任意工具的 SARIF 文件/目录路径（逗号分隔多值，目录自动扫描其中所有 `.sarif` 文件，非递归）                                                                                         | 否   | -      |
+| codecheck_task_url | `codecheck_gitcode_v2` 步骤输出的 `codeCheck_task_url`，从中解析 `project_id/task_id/region/jobId`，未显式配置 `project_id/task_id` 时兜底使用                                         | 否   | -      |
+| project_id         | CodeArts 项目 ID（可通过 `codecheck_task_url` 自动解析）                                                                                                                               | 否   | -      |
+| task_id            | CodeArts 检查任务 ID（可通过 `codecheck_task_url` 自动解析）                                                                                                                           | 否   | -      |
+| task_name          | CodeArts 检查任务名（可选，仅用于 SARIF 文件名与日志显示；任务定位请使用 `task_id` 或 `codecheck_task_url`）                                                                           | 否   | -      |
+| region             | CodeArts 区域（优先此参数，其次 `codecheck_task_url` 解析，再从环境变量 `CODEARTS_REGION` 等读取，最后默认 `cn-north-4`）                                                              | 否   | -      |
+| category           | 检查结果分类（用户手动传入，不传则为空）                                                                                                                                               | 否   | -      |
+| source_path        | 源码根目录（可选，逗号分隔多个）。SARIF 缺少 `region.snippet` 时按 `uri`+行号读源码补齐；不传则默认在工作区（`WORKSPACE` / `GITHUB_WORKSPACE`）下按文件名查找                          | 否   | -      |
+| repository         | 目标仓标识（可选，与 checkout 参数同名）：完整 `.git` URL（GitCode 形态）或 `owner/name` 短写（GitHub 形态）。非空时作为回调 `repoUrl` 与 OBS 路径仓名；缺省沿用平台上下文（单仓行为） | 否   | -      |
+| ref                | 目标仓引用（可选，与 checkout 参数同名）：分支 / tag / commitId 三形态。tag / commitId 会解析为所属分支后上报；缺省时单仓沿用平台上下文，多仓模式从扫描根 git 推断                     | 否   | -      |
+| path               | 扫描根目录（可选，与 checkout 参数同名），相对 workspace。缺省为 workspace；用于 git 归因推断、SARIF uri 归一化根与 `source_path` 兜底根                                               | 否   | -      |
+| env_type           | 环境类型：`prod`（正式环境）/ `beta`（测试环境）                                                                                                                                       | 否   | `prod` |
 
 > 至少配置三种数据源之一（`report_file` / `sarif_file` / `codecheck_task_url`+API 参数），可同时配置并存使用。
 >
@@ -124,7 +127,7 @@ OBS 对象键的格式为（路径前缀按工具名动态拼装，与 pre-commi
 ```
 
 - `toolPrefix`: 根据每个 SARIF 的 `runs[0].tool.driver.name` 动态生成（如 `spotbugs-results`、`codeartscheck-results`）；工具名无法解析时兜底为 `code-arts-check-results`
-- `repoBaseName`: 优先取 `ATOMGIT_REPOSITORY`，GitHub 用 `GITHUB_REPOSITORY`，再兜底 `GIT_REPOSITORY`，取 `/` 最后一段作为仓库名
+- `repoBaseName`: 优先取 `ATOMGIT_REPOSITORY`，GitHub 用 `GITHUB_REPOSITORY`，再兜底 `GIT_REPOSITORY`，取 `/` 最后一段作为仓库名；v1.0.3 起若显式传入 `repository`，改取目标仓名（净化后，非法回落平台仓名）
 - 时间戳: 按执行时刻生成，精确到小时（`yyyyMMdd.HH`，与 pre-commit-action 一致）
 - `workflowRunId`: GitCode 取 `ATOMGIT_RUN_ID`，GitHub 取 `GITHUB_RUN_ID`；缺失时用 `manual` 兜底，保证路径层级固定
 - 每个 SARIF 文件按其自身工具名独立拼装前缀（多工具上传时各自归位到对应前缀）
@@ -242,6 +245,173 @@ steps:
 - `contextRegion.snippet`：问题行（或多行范围）**上下各 2 行**的上下文窗口，供前端展示上下文；工具自带的不同窗口也会被覆盖为统一窗口，前端展示固定 5 行
 - `source_path` 未配置时，默认在工作区（`WORKSPACE` / `GITHUB_WORKSPACE`）下按文件名递归查找源码
 - 源码不可读时静默跳过，不影响上传
+
+## 统一 CI 仓多仓模式（v1.0.3+）
+
+默认用法是「一个目标仓、一条流水线」。v1.0.3 起多了第二种用法：**在一个 CI 仓配置一条流水线，用 `strategy.matrix` 并发上传多个目标仓的 SARIF**——每个 job 的上报都归因到它自己的目标仓，而不是 CI 仓。
+
+什么时候用：目标仓很多、希望集中管理扫描范围，且不想每个仓各配一条流水线。
+什么时候不用：只有一两个仓，直接在各仓流水线里上传更简单（单仓模式零改动）。
+
+### 三个输入
+
+三个输入都**可选**；单仓自扫时全不传，行为与 v1.0.2 完全一致。
+
+| 输入         | 一句话说明                                                                                             |
+| ------------ | ------------------------------------------------------------------------------------------------------ |
+| `repository` | 目标仓：完整 `.git` URL，或 `owner/name` 短写；缺省时若扫描根 remote 与平台仓不同，自动取扫描根 remote |
+| `ref`        | 目标仓引用：分支 / tag / commitId                                                                      |
+| `path`       | 扫描根，缺省 `workspace`；一般不用传，检出到子目录时才写                                               |
+
+### 两种形态
+
+先决定 SARIF 从哪来，这决定了要不要 `checkout`：
+
+| 形态     | SARIF 从哪来                          | 是否 checkout 目标仓 | commitId 来源               | 适用                     |
+| -------- | ------------------------------------- | -------------------- | --------------------------- | ------------------------ |
+| 源码模式 | CI 仓 checkout 目标仓后现场扫描       | 是                   | 目标仓 HEAD                 | 扫描工具统一、能在 CI 跑 |
+| 产物模式 | 各仓自己产出并传 OBS，CI 仓只下载上传 | 否                   | `ref` 的 sha / 平台触发 sha | 工具链各异、产物已存在   |
+
+### 源码模式
+
+GitCode 完整示例（`repository` 存完整 `.git` URL）：
+
+```yaml
+name: multi-repo-sarif-upload
+
+on:
+  workflow_dispatch:
+
+permissions:
+  repository: read # 私有目标仓需另配 PAT（token: ${{ secrets.GC_TOKEN }}）
+  id-token: write # OIDC 免密上报必需
+
+jobs:
+  sarif-upload:
+    runs-on: ["codearts-hosted", "ubuntu-latest", "x64", "slim"]
+    strategy:
+      fail-fast: false # 单仓失败不中断其余仓
+      matrix:
+        include: # 扫描范围在此维护
+          - repository: https://gitcode.com/openlibing/repo-a.git
+            ref: master
+          - repository: https://gitcode.com/openlibing/repo-b.git
+            ref: release/2026.11
+    steps:
+      - name: checkout-target
+        uses: checkout
+        with:
+          repository: ${{ matrix.repository }} # GitCode checkout 吃完整 URL
+          ref: ${{ matrix.ref }}
+
+      - name: scan
+        run: |
+          mkdir -p reports
+          # 换成你的扫描工具（CodeQL / SpotBugs / eslint / pre-commit 等）
+          codeql database analyze ... --format=sarif-latest --output=reports/scan.sarif
+
+      - name: upload-sarif
+        uses: openlibing/upload-sarif-action@v1.0.3
+        with:
+          sarif_file: reports/scan.sarif
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.ref }}
+```
+
+- 用 CodeArts 代码检查时，把最后一步的 `sarif_file` 换成 `codecheck_task_url: ${{ steps.codecheck.outputs.codeCheck_task_url }}` 即可（插件会拉取问题并转 SARIF）。
+- GitHub 侧只有两处不同：`repository` 用 `owner/name` 短写（`actions/checkout` 只接受短写），其余步骤一致。
+
+### 产物模式
+
+GitCode 完整示例（矩阵里多两个字段，不 checkout）：
+
+```yaml
+jobs:
+  sarif-upload:
+    runs-on: ["codearts-hosted", "ubuntu-latest", "x64", "slim"]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repository: https://gitcode.com/openlibing/repo-a.git
+            ref: master
+            sarif-url: https://obs.cn-north-4.myhuaweicloud.com/openlibing-artifacts/repo-a/spotbugs.sarif
+            sarif-file: spotbugs.sarif
+    steps:
+      - name: download-sarif
+        id: download
+        run: |
+          mkdir -p reports
+          curl -fSL --retry 3 -o "reports/${{ matrix.sarif-file }}" "${{ matrix.sarif-url }}"
+          echo "sarif_path=reports/${{ matrix.sarif-file }}" >> "$ATOMGIT_OUTPUT"
+
+      - name: upload-sarif
+        uses: openlibing/upload-sarif-action@v1.0.3
+        with:
+          sarif_file: ${{ steps.download.outputs.sarif_path }}
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.ref }}
+```
+
+- `ref` 建议填产物对应的分支或 40 位 sha，这样 `commitId` 才准确。
+- 产物链接需要鉴权时，在下载步骤自行带预签名/带时效链接；插件不接触下载凭证。
+
+### GitHub 动态矩阵（改范围只动一个 JSON）
+
+上面的模板在 GitHub 同样可用，只是把矩阵换成「读 `repos.json`」：
+
+```yaml
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.parse.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: parse
+        run: |
+          echo "matrix=$(node -e "process.stdout.write(JSON.stringify(require('./scan-config/repos.json').repos))")" >> "$GITHUB_OUTPUT"
+
+  sarif-upload:
+    needs: setup
+    runs-on: ubuntu-latest
+    name: sarif-${{ matrix.repo_name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.matrix) }}
+    steps:
+      # 这里复用上面「源码模式」或「产物模式」的 steps
+```
+
+配套 `scan-config/repos.json`（`repository` 存 `owner/name` 短写）：
+
+```json
+{
+  "repos": [
+    { "repository": "openlibing/repo-a", "ref": "master" },
+    { "repository": "openlibing/repo-b", "ref": "release/2026.11" }
+  ]
+}
+```
+
+### 归因规则
+
+平台按**分支**注册扫描记录，所以 `branch` 上报的一定是分支名：
+
+1. `ref` 是分支名 → 原样上报。
+2. `ref` 是 tag 或 commitId → 找包含该提交的分支，按「分支顶端命中 → 默认分支 → 字典序首个」选一个，`[branch]` 日志会列出全部候选。
+3. 找不到所属分支 → 回落默认分支并告警；默认分支也拿不到时保留原值，不影响上传。
+4. 扫描根不是目标仓（产物模式下 CI 仓自己被 checkout）→ 不做本地解析，按 `ref` 声明值上报。
+
+`commitId` 按三级取：目标仓 HEAD（仅扫描根就是目标仓时）→ `ref` 的 40 位 sha → 平台触发 sha，日志 `[commit]` 标注来源。解析出的提交与扫描根 HEAD 不一致时会告警，但 `commitId` 始终以扫描根为准。
+
+### 约束
+
+- 检出 tag / 单个 commit 通常是浅克隆，插件会补一次 `git fetch --unshallow` 后重查；嫌慢可在 `checkout` 设 `fetch-depth: 0`。
+- `ref` 必须是合法 git 引用名，非法值不会进入 git 参数。
+- 产物模式的 SARIF 必须用**仓库相对路径**（`artifactLocation.uri`），没有目标仓 `.git` 时无法归一化机器绝对路径。
+- GitCode slim runner 没有 node，模板的 `run:` 里不要用 node（会 `command not found`）。
 
 ## 执行流程
 
