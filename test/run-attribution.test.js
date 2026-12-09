@@ -113,7 +113,11 @@ test('run 接线：单仓缺省时回调与 OBS 路径保持平台上下文（�
   assert.equal(state.callbackPayload.branch, 'ci-main');
   assert.equal(state.callbackPayload.commitId, 'ci-platform-sha');
   assert.equal(state.putKeys.length, 1);
-  assert.match(state.putKeys[0], /^codeartscheck-results\/upload-sarif-action\//);
+  // 单仓模式对象键保持 v1.0.2 五段结构（不追加 owner 段）
+  assert.match(
+    state.putKeys[0],
+    /^codeartscheck-results\/upload-sarif-action\/\d{8}\.\d{2}\/9001\/scan\.sarif$/
+  );
 });
 
 test('run 接线：产物模式（CI 仓被检出）显式 repository 时不取 CI 仓 HEAD/分支', async () => {
@@ -172,4 +176,114 @@ test('run 接线：源码模式（repository 与扫描根 remote 一致）取目
   assert.equal(state.callbackPayload.branch, 'main');
   assert.equal(state.callbackPayload.commitId, ws.head);
   assert.match(state.putKeys[0], /^codeartscheck-results\/repo-a\//);
+});
+
+test('run 接线：矩阵内同名仓（不同 owner）生成不同 OBS key 与下载地址', async () => {
+  const keys = [];
+  for (const owner of ['owner-a', 'owner-b']) {
+    const state = { putKeys: [], callbackPayload: null, callbackUrls: [] };
+    const ws = makeGitWorkspace('https://gitcode.com/openlibing/ci.git');
+    const { index, restore } = loadIndexWithStubs(
+      {
+        WORKSPACE: ws.dir,
+        INPUT_SARIF_FILE: ws.sarif,
+        INPUT_REPOSITORY: `https://gitcode.com/${owner}/repo-x.git`,
+        INPUT_REF: 'main',
+        ATOMGIT_REPOSITORY_URL: 'https://gitcode.com/openlibing/ci.git',
+        ATOMGIT_REPOSITORY: 'openlibing/ci',
+        ATOMGIT_REF_NAME: 'ci-main',
+        ATOMGIT_SHA: 'ci-platform-sha',
+        ATOMGIT_RUN_ID: '9100'
+      },
+      state
+    );
+    try {
+      await index.run();
+    } finally {
+      restore();
+      ws.cleanup();
+    }
+    assert.equal(state.callbackPayload.repoUrl, `https://gitcode.com/${owner}/repo-x.git`);
+    // 仓名段仍是目标仓短名（后端按第 2 段校验归属），owner 作为 runId 之后的新增段
+    assert.equal(state.callbackPayload.obsUrl.length, 1);
+    keys.push(state.putKeys[0]);
+    assert.equal(
+      state.callbackPayload.obsUrl[0].endsWith(`/${owner}/scan.sarif`),
+      true,
+      state.callbackPayload.obsUrl[0]
+    );
+  }
+  assert.notEqual(keys[0], keys[1]);
+  assert.match(keys[0], /^codeartscheck-results\/repo-x\/\d{8}\.\d{2}\/9100\/owner-a\/scan\.sarif$/);
+  assert.match(keys[1], /^codeartscheck-results\/repo-x\/\d{8}\.\d{2}\/9100\/owner-b\/scan\.sarif$/);
+});
+
+test('run 接线：单仓显式 ref（40 位 sha）上报该 sha，不被平台事件 sha 覆盖', async () => {
+  const state = { putKeys: [], callbackPayload: null };
+  const sha = '47730efd5742287fdc25d9d3b0a1839cb6951f07';
+  const ws = makeGitWorkspace('https://gitcode.com/openlibing/upload-sarif-action.git');
+  const { index, restore } = loadIndexWithStubs(
+    {
+      WORKSPACE: ws.dir,
+      INPUT_SARIF_FILE: ws.sarif,
+      INPUT_REF: sha,
+      ATOMGIT_REPOSITORY_URL: 'https://gitcode.com/openlibing/upload-sarif-action.git',
+      ATOMGIT_REPOSITORY: 'openlibing/upload-sarif-action',
+      ATOMGIT_REF_NAME: 'ci-main',
+      ATOMGIT_SHA: 'ci-platform-sha',
+      ATOMGIT_RUN_ID: '9101'
+    },
+    state
+  );
+  try {
+    await index.run();
+  } finally {
+    restore();
+    ws.cleanup();
+  }
+  assert.equal(state.callbackPayload.commitId, sha);
+  assert.equal(state.callbackPayload.repoUrl, 'https://gitcode.com/openlibing/upload-sarif-action.git');
+});
+
+test('run 接线：无法解析的 codecheck_task_url 告警回显剥除 query 凭证', async () => {
+  const state = { putKeys: [], callbackPayload: null };
+  const ws = makeGitWorkspace('https://gitcode.com/openlibing/upload-sarif-action.git');
+  // index.js 在加载期把 console.* 包了一层，直接替换 console.log 拦不到；改为拦 stdout 写入
+  const chunks = [];
+  const originalWrite = process.stdout.write.bind(process.stdout);
+  process.stdout.write = (chunk, ...rest) => {
+    chunks.push(typeof chunk === 'string' ? chunk : String(chunk));
+    return originalWrite(chunk, ...rest);
+  };
+  let restore = null;
+  try {
+    const loaded = loadIndexWithStubs(
+      {
+        WORKSPACE: ws.dir,
+        INPUT_SARIF_FILE: ws.sarif,
+        INPUT_CODECHECK_TASK_URL: 'https://codearts.example.com/unknown?token=SECRET_TOKEN_VALUE',
+        ATOMGIT_REPOSITORY_URL: 'https://gitcode.com/openlibing/upload-sarif-action.git',
+        ATOMGIT_REPOSITORY: 'openlibing/upload-sarif-action',
+        ATOMGIT_REF_NAME: 'ci-main',
+        ATOMGIT_SHA: 'ci-platform-sha',
+        ATOMGIT_RUN_ID: '9102'
+      },
+      state
+    );
+    restore = loaded.restore;
+    await loaded.index.run();
+  } finally {
+    if (restore) {
+      restore();
+    }
+    process.stdout.write = originalWrite;
+    ws.cleanup();
+  }
+  const output = chunks.join('');
+  const warnLine = output
+    .split('\n')
+    .find((line) => line.includes('无法从 codeCheck_task_url 解析参数'));
+  assert.ok(warnLine, `应输出解析失败告警，实际输出：\n${output.slice(-2000)}`);
+  assert.equal(warnLine.includes('SECRET_TOKEN_VALUE'), false, `告警不得回显 query 凭证：${warnLine}`);
+  assert.equal(state.putKeys.length, 1);
 });

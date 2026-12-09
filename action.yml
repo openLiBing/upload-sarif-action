@@ -125,7 +125,7 @@ inputs:
       validation:
         required_message: ""
   repository:
-    description: "目标仓标识（可选，与 checkout 参数同名），两种形态：完整 .git URL（如 https://gitcode.com/owner/repo.git，GitCode 形态）或 owner/name 短写（GitHub checkout 同口径）。非空时作为回调 repoUrl 与 OBS 路径仓名：完整 URL 剥内嵌凭证与尾部斜杠；短写按扫描根 git remote 的 host 拼完整 URL（推断不出按平台上下文兜底）。非上述两种形态即报错。缺省时沿用平台上下文（单仓既有行为）"
+    description: "目标仓标识（可选，与 checkout 参数同名），两种形态：完整 .git URL（如 https://gitcode.com/owner/repo.git，GitCode 形态）或 owner/name 短写（GitHub checkout 同口径）。非空时作为回调 repoUrl 与 OBS 路径仓名：完整 URL 剥内嵌凭证与尾部斜杠；短写按扫描根 git remote 的 host 拼完整 URL（推断不出按平台上下文兜底）。归因时按「主机 + 完整 owner/repo」判定扫描根是否就是目标仓，跨主机同名仓不会被误认为同一仓。非上述两种形态即报错。缺省时沿用平台上下文（单仓既有行为）"
     required: false
     default: ""
     layout:
@@ -137,7 +137,7 @@ inputs:
       validation:
         required_message: ""
   ref:
-    description: "目标仓引用（可选，与 checkout 参数同名），支持分支 / tag / commitId 三形态。非空时作为回调 branch 的归因输入：分支名原样上报；tag / commitId 先解析为该提交所属分支再上报（规则：分支顶端命中 → 默认分支 → 字典序首个，候选见 [branch] 日志；浅克隆候选为空时补一次 fetch --unshallow 后重查），解析不到回落平台分支并告警。ref 须为合法 git 引用名，非法值不进入 git 参数。缺省时单仓沿用平台上下文，多仓模式从扫描根 git 元数据推断；无 git 上下文（产物模式）时按传入值上报"
+    description: "目标仓引用（可选，与 checkout 参数同名），支持分支 / tag / commitId 三形态。显式传入时才做本地解析：分支名原样上报；tag / commitId 先解析为该提交所属分支再上报（规则：分支顶端命中 → 默认分支 → 字典序首个，候选见 [branch] 日志；浅克隆候选为空时补一次 fetch --unshallow 后重查），解析不到回落平台分支并告警；40 位 sha 在没有可信目标仓 HEAD 时作为回调 commitId。单仓模式（未传 repository）显式 ref 同样解析。ref 须为合法 git 引用名，非法值不进入 git 参数。缺省时单仓沿用平台上下文，多仓模式从扫描根 git 元数据推断；目标仓未 checkout（产物模式）且缺省 ref 时，branch/commitId 取自流水线仓上下文并显式告警"
     required: false
     default: ""
     layout:

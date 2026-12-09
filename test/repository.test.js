@@ -9,6 +9,8 @@ const {
   isValidRepoShortName,
   extractHostFromGitUrl,
   isRepoUrlOf,
+  repoIdentityOf,
+  sameRepoIdentity,
   resolveGitUrl,
   sanitizeRepoName,
   repoNameFromInput,
@@ -130,4 +132,28 @@ test('resolveObsRepoName 优先 repository 派生，非法回落平台仓名', (
   assert.equal(resolveObsRepoName(`https://${HOST}/o/...`, 'ci-repo'), 'ci-repo');
   assert.equal(resolveObsRepoName(`https://${HOST}/o/%2e%2e`, 'ci-repo').includes('/'), false);
   assert.equal(resolveObsRepoName('', ''), 'unknown-repo');
+});
+
+test('repoIdentityOf 解析 host + owner/repo，短写按注入 host 补全', () => {
+  assert.deepEqual(repoIdentityOf(`https://${HOST}/OpenLibing/Repo-A.git`), {
+    host: HOST,
+    ownerRepo: 'openlibing/repo-a'
+  });
+  assert.deepEqual(repoIdentityOf(`git@${HOST}:o/r.git`), { host: HOST, ownerRepo: 'o/r' });
+  // 短写无 host，按 fallbackHost 补全；两者都缺时 host 为空（调用方退化为路径比较）
+  assert.deepEqual(repoIdentityOf('o/r', 'github.com'), { host: 'github.com', ownerRepo: 'o/r' });
+  assert.deepEqual(repoIdentityOf('o/r'), { host: '', ownerRepo: 'o/r' });
+  assert.equal(repoIdentityOf(''), null);
+  assert.equal(repoIdentityOf('bad name!'), null);
+});
+
+test('sameRepoIdentity 严格比较主机，跨主机同路径视为不同仓', () => {
+  const gitcode = repoIdentityOf(`https://${HOST}/o/r.git`);
+  const github = repoIdentityOf('https://github.com/o/r.git');
+  assert.equal(sameRepoIdentity(gitcode, repoIdentityOf(`git@${HOST}:o/r`)), true);
+  assert.equal(sameRepoIdentity(gitcode, github), false);
+  assert.equal(sameRepoIdentity(gitcode, repoIdentityOf('https://github.com/x/y.git')), false);
+  // 任一侧 host 缺失时退化为路径比较（短写无法推断 host 的兜底）
+  assert.equal(sameRepoIdentity(gitcode, repoIdentityOf('o/r')), true);
+  assert.equal(sameRepoIdentity(null, gitcode), false);
 });

@@ -17,6 +17,7 @@ const SarifNormalizer = require('./sarif/SarifNormalizer');
 const SarifUriNormalizer = require('./sarif/SarifUriNormalizer');
 const CodeArtsCheckApi = require('./api/CodeArtsCheckApi');
 const { resolveAttribution } = require('./utils/attribution');
+const { extractCleanGitUrl } = require('./utils/repository');
 
 // OIDC 签名 SDK：APIG V11-HMAC-SHA256 签名 + HTTPS 请求 + 自包含 OIDC 换证。
 // getCredentials() 通过 Actions 兼容流水线环境变量（ACTIONS_ID_TOKEN_REQUEST_URL/TOKEN）
@@ -422,7 +423,8 @@ function readTaskParams() {
       region = region || parsed.region;
       console.log(`[INFO] 从 codeCheck_task_url 解析 project_id/task_id/region/jobId: ${parsed.projectId} / ${parsed.taskId} / ${parsed.region} / ${parsed.jobId}`);
     } else {
-      console.log(`[WARN] 无法从 codeCheck_task_url 解析参数: ${taskUrl}`);
+      // 回显前剥掉内嵌凭证与 query/fragment（任务 URL 可能带 token 参数，日志即公开可见）
+      console.log(`[WARN] 无法从 codeCheck_task_url 解析参数: ${extractCleanGitUrl(taskUrl)}`);
     }
   }
   region = region || resolveRegion();
@@ -1054,8 +1056,13 @@ async function run() {
   const repoBaseName = attribution.obsRepoName;
   const now = new Date();
   const dateStr = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}.${String(now.getHours()).padStart(2, '0')}`;
-  // 统一路径结构：{工具名前缀}-results/{仓库名}/{yyyyMMdd}.{HH}/{runId|manual}/{文件名}
-  const timePath = `${repoBaseName}/${dateStr}/${workflowRunId || 'manual'}`;
+  // 统一路径结构：{工具名前缀}-results/{仓库名}/{yyyyMMdd}.{HH}/{runId|manual}[/{owner}]/{文件名}
+  // 多仓模式下不同 owner 的同名仓会在同一次矩阵运行里算出相同的仓名 + 时间片 + runId + 文件名，
+  // 直接写入同一个 OBS key（后写覆盖先写，两次回调拿到同一份结果）；owner 段作为新增的区分维度。
+  // 注意：后端 ObsBucketServiceImpl 校验对象键第 2 段必须等于上报仓名，owner 绝不能挤进仓名段，
+  // 只能作为 runId 之后的新增段；单仓模式不追加该段，对象键格式与 v1.0.2 逐字符一致。
+  const ownerSegment = attribution.multiRepo && attribution.obsOwner ? `/${attribution.obsOwner}` : '';
+  const timePath = `${repoBaseName}/${dateStr}/${workflowRunId || 'manual'}${ownerSegment}`;
   // 路径前缀按工具名动态拼装（如 spotbugs-results / codeartscheck-results），工具名缺失时兜底 code-arts-check-results
   const sarifUploads = sarifFiles.map((f) => {
     const toolName = extractToolName(f);

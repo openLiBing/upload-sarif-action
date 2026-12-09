@@ -736,3 +736,239 @@ test('path realpath 失败时 fail-fast', () => {
     }
   );
 });
+
+/** 捕获运行期日志，用于断言日志脱敏与告警文案 */
+function captureLogs(fn) {
+  const logs = [];
+  const original = console.log;
+  console.log = (...args) => {
+    logs.push(args.map((item) => String(item)).join(' '));
+  };
+  try {
+    return { result: fn(), logs };
+  } finally {
+    console.log = original;
+  }
+}
+
+test('跨主机同路径仓：host 参与身份比较，不把工作副本当成目标仓', () => {
+  withWorkspace(
+    (dir) => {
+      fs.mkdirSync(path.join(dir, '.git'));
+    },
+    (dir) => {
+      const run = makeRunner({
+        'remote get-url origin': 'https://gitcode.com/openlibing/repo-a.git',
+        'rev-parse HEAD': 'gitcode-head-should-not-be-used'
+      });
+      const { result, logs } = captureLogs(() =>
+        resolveAttribution({
+          inputs: { repository: 'https://github.com/openlibing/repo-a.git' },
+          workspace: dir,
+          isGitHub: false,
+          platform: PLATFORM,
+          run,
+          netRun: makeRunner({})
+        })
+      );
+      assert.equal(result.gitRootRelation, 'other');
+      // 回调仍是目标仓（GitHub）地址，但 commitId/branch 不借用 GitCode 同名仓的值
+      assert.equal(result.repoUrl, 'https://github.com/openlibing/repo-a.git');
+      assert.equal(result.branch, PLATFORM.branch);
+      assert.equal(result.commitId, PLATFORM.commitId);
+      assert.equal(result.commitSource, 'platform');
+      assert.ok(logs.some((line) => line.includes('不是目标仓工作副本')));
+    }
+  );
+});
+
+test('同主机同路径：判定为目标仓工作副本（target）', () => {
+  withWorkspace(
+    (dir) => {
+      fs.mkdirSync(path.join(dir, '.git'));
+    },
+    (dir) => {
+      const run = makeRunner({
+        'remote get-url origin': 'https://gitcode.com/openlibing/repo-a.git',
+        'rev-parse HEAD': 'target-head'
+      });
+      const res = resolveAttribution({
+        inputs: { repository: 'https://gitcode.com/openlibing/repo-a.git' },
+        workspace: dir,
+        isGitHub: false,
+        platform: PLATFORM,
+        run,
+        netRun: makeRunner({})
+      });
+      assert.equal(res.gitRootRelation, 'target');
+      assert.equal(res.commitId, 'target-head');
+      assert.equal(res.commitSource, 'scan-root');
+    }
+  );
+});
+
+test('产物模式未传 ref：branch/commitId 取自流水线上下文并显式告警', () => {
+  withWorkspace(
+    (dir) => {
+      fs.mkdirSync(path.join(dir, '.git'));
+    },
+    (dir) => {
+      const run = makeRunner({ 'remote get-url origin': 'https://gitcode.com/openlibing/ci.git' });
+      const { result, logs } = captureLogs(() =>
+        resolveAttribution({
+          inputs: { repository: 'https://gitcode.com/openlibing/repo-a.git' },
+          workspace: dir,
+          isGitHub: false,
+          platform: PLATFORM,
+          run,
+          netRun: makeRunner({})
+        })
+      );
+      assert.equal(result.gitRootRelation, 'other');
+      assert.equal(result.branch, PLATFORM.branch);
+      assert.equal(result.commitId, PLATFORM.commitId);
+      const warn = logs.find((line) => line.includes('未传 ref'));
+      assert.ok(warn, '产物模式未传 ref 必须显式告警');
+      assert.match(warn, /取自流水线仓上下文/);
+      assert.match(warn, /repo-a/);
+    }
+  );
+});
+
+test('单仓模式显式 ref（tag）：按所属分支归因', () => {
+  withWorkspace(
+    (dir) => {
+      fs.mkdirSync(path.join(dir, '.git'));
+    },
+    (dir) => {
+      const run = makeRunner({
+        'remote get-url origin': PLATFORM.repoUrl,
+        remote: 'origin',
+        'rev-parse --abbrev-ref --symbolic-full-name @{upstream}': new Error('no upstream'),
+        'rev-parse --verify --quiet refs/heads/v1.0.2': new Error('not a branch'),
+        'rev-parse --verify --quiet refs/remotes/origin/v1.0.2': new Error('not a remote branch'),
+        'rev-parse --verify --quiet v1.0.2^{commit}': 'c1',
+        'for-each-ref --contains c1 --format=%(refname) %(objectname) refs/remotes/': 'refs/remotes/origin/master c1',
+        'rev-parse --is-shallow-repository': 'false'
+      });
+      const res = resolveAttribution({
+        inputs: { ref: 'v1.0.2' },
+        workspace: dir,
+        isGitHub: false,
+        platform: PLATFORM,
+        run,
+        netRun: run
+      });
+      assert.equal(res.gitRootRelation, 'platform');
+      assert.equal(res.branch, 'master');
+      // 单仓缺省 commitId 仍是平台 sha（不因解析分支而变化）
+      assert.equal(res.commitId, PLATFORM.commitId);
+    }
+  );
+});
+
+test('单仓模式显式 ref（40 位 sha）：commitId 优先取该 sha', () => {
+  const sha = '47730efd5742287fdc25d9d3b0a1839cb6951f07';
+  withWorkspace(
+    (dir) => {
+      fs.mkdirSync(path.join(dir, '.git'));
+    },
+    (dir) => {
+      const res = resolveAttribution({
+        inputs: { ref: sha },
+        workspace: dir,
+        isGitHub: false,
+        platform: PLATFORM,
+        run: makeRunner({ 'remote get-url origin': PLATFORM.repoUrl }),
+        netRun: makeRunner({})
+      });
+      assert.equal(res.gitRootRelation, 'platform');
+      assert.equal(res.commitId, sha);
+      assert.equal(res.commitSource, 'ref');
+    }
+  );
+});
+
+test('日志脱敏：仓库地址与 remote 中的内嵌凭证不进入日志', () => {
+  const creds = ['oauth2', 'TOKEN_VALUE'].join(':');
+  withWorkspace(
+    (dir) => {
+      fs.mkdirSync(path.join(dir, '.git'));
+    },
+    (dir) => {
+      const remoteUrl = `https://${creds}@gitcode.com/openlibing/ci.git`;
+      const repository = `https://${creds}@gitcode.com/openlibing/repo-a.git`;
+      const run = makeRunner({ 'remote get-url origin': remoteUrl });
+      const { logs } = captureLogs(() =>
+        resolveAttribution({
+          inputs: { repository },
+          workspace: dir,
+          isGitHub: false,
+          platform: PLATFORM,
+          run,
+          netRun: makeRunner({})
+        })
+      );
+      const joined = logs.join('\n');
+      assert.ok(joined.includes('[repo]'), '应输出 repo 日志');
+      assert.ok(joined.includes('不是目标仓工作副本'), '应输出工作副本不匹配告警');
+      assert.equal(joined.includes(creds), false, `日志不得包含凭证：\n${joined}`);
+    }
+  );
+});
+
+test('目标仓工作副本但 HEAD 不可用：commitId 回落 ref 的 40 位 sha', () => {
+  const sha = '47730efd5742287fdc25d9d3b0a1839cb6951f07';
+  withWorkspace(
+    (dir) => {
+      fs.mkdirSync(path.join(dir, '.git'));
+    },
+    (dir) => {
+      const res = resolveAttribution({
+        inputs: { repository: 'https://gitcode.com/openlibing/repo-a.git', ref: sha },
+        workspace: dir,
+        isGitHub: false,
+        platform: PLATFORM,
+        run: makeRunner({
+          'remote get-url origin': 'https://gitcode.com/openlibing/repo-a.git',
+          'rev-parse HEAD': new Error('no HEAD yet')
+        }),
+        netRun: makeRunner({})
+      });
+      assert.equal(res.gitRootRelation, 'target');
+      assert.equal(res.commitId, sha);
+      assert.equal(res.commitSource, 'ref');
+    }
+  );
+});
+
+test('obsOwner：多仓模式取目标仓 owner，单仓模式为空', () => {
+  withWorkspace(
+    (dir) => {
+      fs.mkdirSync(path.join(dir, '.git'));
+    },
+    (dir) => {
+      const multi = resolveAttribution({
+        inputs: { repository: 'https://gitcode.com/OpenLibing/repo-a.git' },
+        workspace: dir,
+        isGitHub: false,
+        platform: PLATFORM,
+        run: makeRunner({
+          'remote get-url origin': 'https://gitcode.com/openlibing/repo-a.git',
+          'rev-parse HEAD': 'h'
+        }),
+        netRun: makeRunner({})
+      });
+      assert.equal(multi.obsOwner, 'openlibing');
+      const single = resolveAttribution({
+        inputs: {},
+        workspace: dir,
+        isGitHub: false,
+        platform: PLATFORM,
+        run: makeRunner({ 'remote get-url origin': PLATFORM.repoUrl }),
+        netRun: makeRunner({})
+      });
+      assert.equal(single.obsOwner, '');
+    }
+  );
+});

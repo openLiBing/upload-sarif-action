@@ -17,12 +17,15 @@ const path = require('path');
 
 const {
   extractCleanGitUrl,
+  extractHostFromGitUrl,
   isFullGitUrl,
   isValidRepoShortName,
   isRepoUrlOf,
+  repoIdentityOf,
   resolveGitUrl,
   resolveObsRepoName,
-  ownerRepoFromInput
+  sameRepoIdentity,
+  sanitizeRepoName
 } = require('./repository');
 const { isSafeRef, resolveBranchForRef, logBranchResolution, runGit, runGitNetwork } = require('./branchResolver');
 
@@ -37,6 +40,15 @@ function scrub(value) {
     .replace(/[\p{Cc}]+/gu, ' ')
     .replace(/ {2,}/g, ' ')
     .trim();
+}
+
+/**
+ * 日志出口：仓库地址进入日志前**先脱敏、再清洗**（顺序不可颠倒）。
+ * `scrub` 只去控制字符，挡不住 `https://oauth2:TOKEN@host/o/r.git` 这类内嵌凭证；
+ * 日志一旦落到流水线即公开可见，故所有回显仓库地址/远端地址的日志点统一走本函数。
+ */
+function describeRepoRef(value) {
+  return scrub(extractCleanGitUrl(value));
 }
 
 /** `'./'` 与 `'.'` 视同未提供（GitCode runner 会把 action.yml default 注入 INPUT_*） */
@@ -167,8 +179,9 @@ function isFullSha(value) {
  * @param {{repoUrl:string, branch:string, commitId:string, repoName:string, repo:string}} params.platform 平台上下文
  * @param {Function} [params.run] 本地 git 执行器 (args, cwd) => string
  * @param {Function} [params.netRun] 网络类 git 执行器 (args, cwd) => string
- * @returns {{scanRoot:string, gitRoot:string, multiRepo:boolean, repoUrl:string,
- *   branch:string, commitId:string, commitSource:string, obsRepoName:string}}
+ * @returns {{scanRoot:string, gitRoot:string, multiRepo:boolean, gitRootRelation:string,
+ *   repoUrl:string, branch:string, commitId:string, commitSource:string,
+ *   obsRepoName:string, obsOwner:string}}
  */
 function resolveAttribution(params) {
   const inputs = params.inputs || {};
@@ -184,7 +197,7 @@ function resolveAttribution(params) {
   // 入口形态校验：只接受完整 git URL 或 owner/name 短写，拼错即 fail-fast
   if (repositoryInput && !isFullGitUrl(repositoryInput) && !isValidRepoShortName(repositoryInput)) {
     throw new Error(
-      `repository 仅支持完整 git URL 或 owner/name 短写，实际输入: ${scrub(extractCleanGitUrl(repositoryInput))}`
+      `repository 仅支持完整 git URL 或 owner/name 短写，实际输入: ${describeRepoRef(repositoryInput)}`
     );
   }
 
@@ -197,29 +210,57 @@ function resolveAttribution(params) {
   const multiRepo =
     Boolean(repositoryInput) ||
     Boolean(gitRoot && isFullGitUrl(remoteUrl) && platformRepo && !isRepoUrlOf(remoteUrl, platformRepo));
-  // 扫描根是否就是「目标仓」的工作副本：决定 HEAD / 分支解析结果是否可信。
-  // 产物模式下 CI 仓自身被 checkout（工作区有 .git）但目标仓没有副本，此时 HEAD 与本地分支都属于 CI 仓，
-  // 不能用来做目标仓归因（2026-12-09 测试仓形态暴露的问题）。
-  const targetOwnerRepo = repositoryInput ? ownerRepoFromInput(repositoryInput) : '';
-  const gitRootIsTarget = Boolean(
-    gitRoot && (targetOwnerRepo ? isRepoUrlOf(remoteUrl, targetOwnerRepo) : multiRepo)
-  );
+  // 扫描根身份关系（替代单一布尔 gitRootIsTarget）：
+  //   target   扫描根就是本次上报的目标仓工作副本 → HEAD / 本地分支可信
+  //   platform 扫描根是流水线所在仓（单仓形态）→ 仅显式 ref 才做本地解析，缺省保持平台值
+  //   other    有 .git 但不是目标仓（产物模式下 CI 仓自身被 checkout）→ HEAD/分支不可用
+  //   none     扫描根没有 .git
+  // 身份比较一律用 host + owner/repo：isRepoUrlOf 只比路径，跨主机同名仓会被误判成同一仓。
+  const platformHost =
+    extractHostFromGitUrl(platform.repoUrl) || (isGitHub ? 'github.com' : 'gitcode.com');
+  const scanRootIdentity = isFullGitUrl(remoteUrl) ? repoIdentityOf(remoteUrl) : null;
+  const targetIdentity = repositoryInput
+    ? repoIdentityOf(repositoryInput, (scanRootIdentity && scanRootIdentity.host) || platformHost)
+    : null;
+  let gitRootRelation = 'none';
+  if (gitRoot) {
+    if (targetIdentity) {
+      // 显式声明了目标仓：只有主机 + 完整路径都对得上，才认为工作副本就是目标仓
+      gitRootRelation = sameRepoIdentity(scanRootIdentity, targetIdentity) ? 'target' : 'other';
+    } else if (multiRepo) {
+      // 未显式声明且 remote ≠ 平台仓：扫描根即目标仓（repoUrl 同样从它推断）
+      gitRootRelation = 'target';
+    } else {
+      gitRootRelation = 'platform';
+    }
+  }
   if (!gitRoot && (repositoryInput || refInput)) {
     console.log('[WARN] 多仓模式未找到扫描根 .git，commitId 将回落 ref/平台触发 sha，可能不代表目标仓');
   }
-  if (gitRoot && !gitRootIsTarget && (repositoryInput || multiRepo)) {
+  if (gitRoot && gitRootRelation === 'other') {
     console.log(
-      `[WARN] 扫描根 git 不是目标仓工作副本（remote=${scrub(remoteUrl) || '(空)'}），` +
+      `[WARN] 扫描根 git 不是目标仓工作副本（remote=${describeRepoRef(remoteUrl) || '(空)'}），` +
         '不使用扫描根 HEAD/本地分支做归因'
+    );
+  }
+  // 产物模式（目标仓未 checkout）且未声明 ref：branch/commitId 只能取自流水线上下文，
+  // 回调里 repoUrl=目标仓、branch/commitId=流水线仓，三者不同源，必须显式告警而不是静默回落。
+  if (repositoryInput && !refInput && gitRootRelation !== 'target') {
+    console.log(
+      `[WARN] 未传 ref：branch/commitId 取自流水线仓上下文（branch=${scrub(platform.branch) || '(空)'}，` +
+        'commitId 来源=platform），可能不属于目标仓 ' +
+        `${describeRepoRef(repositoryInput)}；产物模式建议显式传 ref（分支或 40 位 sha）`
     );
   }
 
   // ---- branch ----
+  // 只有 target / platform 两种关系下本地 git 才可信：target 走 HEAD 推断，
+  // platform（单仓）只在**显式 ref** 时解析——ref 缺省仍透传平台值，保证三输入缺省零回归。
   let branch = String(platform.branch || '');
   if (refInput) {
     if (!isSafeRef(refInput)) {
       console.log(`[WARN] ref=${scrub(refInput)} 不是合法的 git 引用（含非法字符），已忽略解析，回落平台分支`);
-    } else if (gitRootIsTarget) {
+    } else if (gitRootRelation === 'target' || gitRootRelation === 'platform') {
       const res = resolveBranchForRef(gitRoot, refInput, run, netRun);
       logBranchResolution(refInput, res);
       branch = res.branch || String(platform.branch || '');
@@ -231,21 +272,21 @@ function resolveAttribution(params) {
       branch = refInput;
       console.log(`[branch] ref=${scrub(refInput)} 按声明值上报（扫描根非目标仓工作副本，跳过本地解析）`);
     }
-  } else if (multiRepo && gitRootIsTarget) {
+  } else if (gitRootRelation === 'target') {
     branch = inferBranchFromGit(gitRoot, run, netRun, platform);
   }
 
   // ---- commitId ----
+  // 顺序：目标仓 HEAD（仅 target 关系）→ ref 的 40 位 sha → 平台触发 sha。
+  // 显式 sha 在单仓（platform）与产物模式（other）下同样优先于平台事件 sha。
   let commitId = String(platform.commitId || '');
   let commitSource = 'platform';
-  if (multiRepo) {
+  if (gitRootRelation === 'target') {
     let head = '';
-    if (gitRootIsTarget) {
-      try {
-        head = String(run(['rev-parse', 'HEAD'], gitRoot)).trim();
-      } catch (e) {
-        head = '';
-      }
+    try {
+      head = String(run(['rev-parse', 'HEAD'], gitRoot)).trim();
+    } catch (e) {
+      head = '';
     }
     if (head) {
       commitId = head;
@@ -254,13 +295,16 @@ function resolveAttribution(params) {
       commitId = refInput.toLowerCase();
       commitSource = 'ref';
     }
+  } else if (isFullSha(refInput)) {
+    commitId = refInput.toLowerCase();
+    commitSource = 'ref';
   }
 
-  // ---- repoUrl / obsRepoName ----
+  // ---- repoUrl / obsRepoName / obsOwner ----
   // 显式 repository 优先；缺省时若判定为「目标仓模式」（扫描根 remote 可解析且 ≠ 平台仓），
   // 与 branch/commitId 同源取扫描根 remote，保证四段归因一致（与 cm/scoa 的 gitUrl 推断口径一致）。
   const inferredTargetUrl =
-    multiRepo && gitRootIsTarget && isFullGitUrl(remoteUrl) ? extractCleanGitUrl(remoteUrl) : '';
+    gitRootRelation === 'target' && isFullGitUrl(remoteUrl) ? extractCleanGitUrl(remoteUrl) : '';
   const repoUrl = repositoryInput
     ? resolveGitUrl(repositoryInput, remoteUrl || platform.repoUrl, isGitHub)
     : inferredTargetUrl || extractCleanGitUrl(platform.repoUrl);
@@ -269,17 +313,36 @@ function resolveAttribution(params) {
     : inferredTargetUrl
       ? resolveObsRepoName(inferredTargetUrl, platform.repoName)
       : String(platform.repoName || 'unknown-repo');
+  // 目标仓 owner：多仓模式下用于 OBS 对象键的额外区分段。同名仓（不同 owner）在同一次矩阵运行
+  // 会算出相同的 runId / 时间片 / 文件名，不加区分段就会互相覆盖（PR #39 检视意见）。
+  // 后端只校验对象键第 2 段等于上报仓名，owner 只能作为新增段，不能挤进仓名段。
+  const ownerIdentity = targetIdentity || (multiRepo ? scanRootIdentity : null);
+  const obsOwner = ownerIdentity
+    ? sanitizeRepoName(ownerIdentity.ownerRepo.split('/')[0] || '')
+    : '';
 
   console.log(
-    `[repo] repository=${scrub(repositoryInput) || '(推断)'} ref=${scrub(refInput) || '(推断)'} ` +
-      `path=${scrub(normalizePathInput(inputs.path)) || './'} 模式=${multiRepo ? '多仓' : '单仓'}`
+    `[repo] repository=${describeRepoRef(repositoryInput) || '(推断)'} ref=${scrub(refInput) || '(推断)'} ` +
+      `path=${scrub(normalizePathInput(inputs.path)) || './'} 模式=${multiRepo ? '多仓' : '单仓'}` +
+      `（扫描根身份：${gitRootRelation}）`
   );
   if (repositoryInput && obsRepoName !== String(platform.repoName || '')) {
     console.log(`[obs] OBS 仓名按 repository 归因: ${scrub(obsRepoName)}（平台仓名 ${scrub(platform.repoName)}）`);
   }
   console.log(`[commit] commitId=${scrub(commitId) || '(空)'}（来源：${commitSource}）`);
 
-  return { scanRoot, gitRoot, multiRepo, repoUrl, branch, commitId, commitSource, obsRepoName };
+  return {
+    scanRoot,
+    gitRoot,
+    multiRepo,
+    gitRootRelation,
+    repoUrl,
+    branch,
+    commitId,
+    commitSource,
+    obsRepoName,
+    obsOwner
+  };
 }
 
 /**

@@ -201,12 +201,51 @@ function resolveObsRepoName(repositoryInput, platformName) {
   return sanitizeRepoName(platformName) || 'unknown-repo';
 }
 
+/**
+ * 解析仓库身份 `{host, ownerRepo}`：完整 URL 取「host + 路径末两段」，owner/name 短写只取路径、
+ * host 由调用方以 `fallbackHost` 注入（扫描根 remote 推断出的 host，或平台 host）。
+ *
+ * 存在原因：`isRepoUrlOf` 只比较路径，`https://github.com/o/r` 与 `https://gitcode.com/o/r`
+ * 会被判成同一仓。归因可信度（扫描根是否就是目标仓工作副本）必须以主机 + 完整路径共同校验，
+ * 否则跨主机同名仓会互相借用 HEAD / 分支（PR #39 检视意见）。
+ */
+function repoIdentityOf(value, fallbackHost) {
+  const raw = String(value || '').trim();
+  if (!raw) {
+    return null;
+  }
+  const ownerRepo = ownerRepoFromInput(raw);
+  if (!ownerRepo) {
+    return null;
+  }
+  const host = String(extractHostFromGitUrl(raw) || fallbackHost || '')
+    .trim()
+    .toLowerCase();
+  return { host, ownerRepo: ownerRepo.toLowerCase() };
+}
+
+/**
+ * 严格同仓判定：host 与 owner/repo 必须同时相等。
+ * 任一侧 host 缺失（无法从输入推断）时退化为路径比较，避免把可变形态一律判成不同仓。
+ */
+function sameRepoIdentity(left, right) {
+  if (!left || !right) {
+    return false;
+  }
+  if (!left.host || !right.host) {
+    return left.ownerRepo === right.ownerRepo;
+  }
+  return left.host === right.host && left.ownerRepo === right.ownerRepo;
+}
+
 module.exports = {
   extractCleanGitUrl,
   isFullGitUrl,
   isValidRepoShortName,
   extractHostFromGitUrl,
   isRepoUrlOf,
+  repoIdentityOf,
+  sameRepoIdentity,
   resolveGitUrl,
   sanitizeRepoName,
   repoNameFromInput,
