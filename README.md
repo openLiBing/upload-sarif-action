@@ -409,7 +409,13 @@ jobs:
 4. **单仓模式**（未传 `repository`）：扫描根就是被上报的仓，显式 `ref` 同样按上述规则解析；`ref` 缺省时仍用平台分支，不改变既有行为。
 5. **产物模式**（扫描根不是目标仓，如 CI 仓自己被 checkout）→ 不做本地解析，按 `ref` 声明值上报；未传 `ref` 时 `branch` / `commitId` 取自流水线仓上下文，日志会给出明确告警（这类值可能不属于目标仓）。
 
-`commitId` 按三级取：目标仓 HEAD（仅扫描根就是目标仓时）→ `ref` 的 40 位 sha → 平台触发 sha，日志 `[commit]` 标注来源。单仓模式显式传 40 位 sha 时同样取该 sha（不被平台事件 sha 覆盖）；扫描根就是目标仓时，若 `ref` 解析出的提交与扫描根 HEAD 不一致会告警，但 `commitId` 始终以扫描根为准。
+`commitId` 按扫描根身份分述：
+
+- **扫描根就是目标仓（`target`，源码模式）**：优先取扫描根 HEAD（`ref` 的 40 位 sha 仅在 HEAD 不可用时兜底）；`ref` 解析出的提交与 HEAD 不一致会告警，`commitId` 始终以扫描根 HEAD 为准。
+- **单仓（`platform`，扫描根即平台仓）**：不读 HEAD，显式 40 位 sha 直接作为 `commitId`（不被平台事件 sha 覆盖），其余 `ref` 沿用平台触发 sha。
+- **产物模式（`other` / 无 `.git`）**：同样不读 HEAD，40 位 sha 作为 `commitId`；只填分支名时回落平台触发 sha 并告警（建议改填 40 位 sha）。
+
+以上取值日志 `[commit]` 均标注来源。
 
 > 仓库身份按「主机 + 完整 `owner/repo`」比较：`repository` 指向 GitHub 而同路径工作副本来自 GitCode 时，两者不被视为同一仓，`branch` / `commitId` 不会借用另一平台的 HEAD。
 

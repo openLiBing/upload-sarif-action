@@ -885,6 +885,39 @@ test('产物模式未传 ref：branch/commitId 取自流水线上下文并显式
   );
 });
 
+test('产物模式只填分支名：branch 按声明值上报，commitId 回落平台 sha 并告警', () => {
+  withWorkspace(
+    (dir) => {
+      fs.mkdirSync(path.join(dir, '.git'));
+    },
+    (dir) => {
+      const run = makeRunner({ 'remote get-url origin': PLATFORM.repoUrl });
+      const { result, logs } = captureLogs(() =>
+        resolveAttribution({
+          inputs: {
+            repository: 'https://gitcode.com/openlibing/repo-a.git',
+            ref: 'release/2026.11'
+          },
+          workspace: dir,
+          isGitHub: false,
+          platform: PLATFORM,
+          run,
+          netRun: makeRunner({})
+        })
+      );
+      assert.equal(result.gitRootRelation, 'other');
+      assert.equal(result.branch, 'release/2026.11');
+      assert.equal(result.commitId, PLATFORM.commitId);
+      assert.equal(result.commitSource, 'platform');
+      const warn = logs.find((line) => line.startsWith('[WARN]') && line.includes('是分支名'));
+      assert.ok(warn, '产物模式只填分支必须告警');
+      assert.match(warn, /回落平台 sha/);
+      assert.match(warn, /建议改填 40 位 sha/);
+      assert.match(warn, /repo-a/);
+    }
+  );
+});
+
 test('单仓模式显式 ref（tag）：按所属分支归因', () => {
   withWorkspace(
     (dir) => {

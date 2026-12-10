@@ -261,7 +261,7 @@ test('run 接线：无法解析的 codecheck_task_url 告警回显剥除 query �
       {
         WORKSPACE: ws.dir,
         INPUT_SARIF_FILE: ws.sarif,
-        INPUT_CODECHECK_TASK_URL: 'https://codearts.example.com/unknown?token=SECRET_TOKEN_VALUE',
+        INPUT_CODECHECK_TASK_URL: 'https://codearts.example.com/unknown?token=SECRET_TOKEN_VALUE\u001b[31m',
         ATOMGIT_REPOSITORY_URL: 'https://gitcode.com/openlibing/upload-sarif-action.git',
         ATOMGIT_REPOSITORY: 'openlibing/upload-sarif-action',
         ATOMGIT_REF_NAME: 'ci-main',
@@ -285,5 +285,6 @@ test('run 接线：无法解析的 codecheck_task_url 告警回显剥除 query �
     .find((line) => line.includes('无法从 codeCheck_task_url 解析参数'));
   assert.ok(warnLine, `应输出解析失败告警，实际输出：\n${output.slice(-2000)}`);
   assert.equal(warnLine.includes('SECRET_TOKEN_VALUE'), false, `告警不得回显 query 凭证：${warnLine}`);
+  assert.equal(warnLine.includes('\u001b'), false, `告警不得回显控制字符：${JSON.stringify(warnLine)}`);
   assert.equal(state.putKeys.length, 1);
 });

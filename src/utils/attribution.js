@@ -322,6 +322,20 @@ function resolveAttribution(params) {
     commitId = refInput.toLowerCase();
     commitSource = 'ref';
   }
+  // 产物模式（目标仓未 checkout）显式传分支名：branch 按声明值上报，但 commitId 只能取平台 sha，
+  // 三者不同源。README 承诺「只填分支时日志会给出告警」，此前仅 ref 缺省才告警，这里补齐。
+  if (
+    repositoryInput &&
+    refInput &&
+    !isFullSha(refInput) &&
+    commitSource === 'platform' &&
+    (gitRootRelation === 'other' || gitRootRelation === 'none')
+  ) {
+    console.log(
+      `[WARN] ref=${scrub(refInput)} 是分支名，产物模式无目标仓工作副本，commitId 回落平台 sha ` +
+        `${scrub(commitId) || '(空)'}，可能不属于目标仓 ${describeRepoRef(repositoryInput)}；建议改填 40 位 sha`
+    );
+  }
 
   // ---- repoUrl / obsRepoName / obsOwner ----
   // 显式 repository 优先；缺省时若判定为「目标仓模式」（扫描根 remote 可解析且 ≠ 平台仓），
@@ -421,5 +435,6 @@ module.exports = {
   findGitRoot,
   isWithinWorkspace,
   normalizePathInput,
+  describeRepoRef,
   isFullSha
 };

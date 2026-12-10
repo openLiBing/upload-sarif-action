@@ -26084,8 +26084,7 @@ const SarifGenerator = __nccwpck_require__(9069);
 const SarifNormalizer = __nccwpck_require__(5301);
 const SarifUriNormalizer = __nccwpck_require__(3389);
 const CodeArtsCheckApi = __nccwpck_require__(7739);
-const { resolveAttribution } = __nccwpck_require__(1126);
-const { extractCleanGitUrl } = __nccwpck_require__(6203);
+const { resolveAttribution, describeRepoRef } = __nccwpck_require__(1126);
 
 // OIDC 签名 SDK：APIG V11-HMAC-SHA256 签名 + HTTPS 请求 + 自包含 OIDC 换证。
 // getCredentials() 通过 Actions 兼容流水线环境变量（ACTIONS_ID_TOKEN_REQUEST_URL/TOKEN）
@@ -26491,8 +26490,8 @@ function readTaskParams() {
       region = region || parsed.region;
       console.log(`[INFO] 从 codeCheck_task_url 解析 project_id/task_id/region/jobId: ${parsed.projectId} / ${parsed.taskId} / ${parsed.region} / ${parsed.jobId}`);
     } else {
-      // 回显前剥掉内嵌凭证与 query/fragment（任务 URL 可能带 token 参数，日志即公开可见）
-      console.log(`[WARN] 无法从 codeCheck_task_url 解析参数: ${extractCleanGitUrl(taskUrl)}`);
+      // 回显前剥掉内嵌凭证与 query/fragment，再清控制字符（任务 URL 可能带 token 参数、也可能带转义符）
+      console.log(`[WARN] 无法从 codeCheck_task_url 解析参数: ${describeRepoRef(taskUrl)}`);
     }
   }
   region = region || resolveRegion();
@@ -28326,6 +28325,20 @@ function resolveAttribution(params) {
     commitId = refInput.toLowerCase();
     commitSource = 'ref';
   }
+  // 产物模式（目标仓未 checkout）显式传分支名：branch 按声明值上报，但 commitId 只能取平台 sha，
+  // 三者不同源。README 承诺「只填分支时日志会给出告警」，此前仅 ref 缺省才告警，这里补齐。
+  if (
+    repositoryInput &&
+    refInput &&
+    !isFullSha(refInput) &&
+    commitSource === 'platform' &&
+    (gitRootRelation === 'other' || gitRootRelation === 'none')
+  ) {
+    console.log(
+      `[WARN] ref=${scrub(refInput)} 是分支名，产物模式无目标仓工作副本，commitId 回落平台 sha ` +
+        `${scrub(commitId) || '(空)'}，可能不属于目标仓 ${describeRepoRef(repositoryInput)}；建议改填 40 位 sha`
+    );
+  }
 
   // ---- repoUrl / obsRepoName / obsOwner ----
   // 显式 repository 优先；缺省时若判定为「目标仓模式」（扫描根 remote 可解析且 ≠ 平台仓），
@@ -28425,6 +28438,7 @@ module.exports = {
   findGitRoot,
   isWithinWorkspace,
   normalizePathInput,
+  describeRepoRef,
   isFullSha
 };
 

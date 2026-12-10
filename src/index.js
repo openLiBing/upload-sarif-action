@@ -16,8 +16,7 @@ const SarifGenerator = require('./sarif/SarifGenerator');
 const SarifNormalizer = require('./sarif/SarifNormalizer');
 const SarifUriNormalizer = require('./sarif/SarifUriNormalizer');
 const CodeArtsCheckApi = require('./api/CodeArtsCheckApi');
-const { resolveAttribution } = require('./utils/attribution');
-const { extractCleanGitUrl } = require('./utils/repository');
+const { resolveAttribution, describeRepoRef } = require('./utils/attribution');
 
 // OIDC 签名 SDK：APIG V11-HMAC-SHA256 签名 + HTTPS 请求 + 自包含 OIDC 换证。
 // getCredentials() 通过 Actions 兼容流水线环境变量（ACTIONS_ID_TOKEN_REQUEST_URL/TOKEN）
@@ -423,8 +422,8 @@ function readTaskParams() {
       region = region || parsed.region;
       console.log(`[INFO] 从 codeCheck_task_url 解析 project_id/task_id/region/jobId: ${parsed.projectId} / ${parsed.taskId} / ${parsed.region} / ${parsed.jobId}`);
     } else {
-      // 回显前剥掉内嵌凭证与 query/fragment（任务 URL 可能带 token 参数，日志即公开可见）
-      console.log(`[WARN] 无法从 codeCheck_task_url 解析参数: ${extractCleanGitUrl(taskUrl)}`);
+      // 回显前剥掉内嵌凭证与 query/fragment，再清控制字符（任务 URL 可能带 token 参数、也可能带转义符）
+      console.log(`[WARN] 无法从 codeCheck_task_url 解析参数: ${describeRepoRef(taskUrl)}`);
     }
   }
   region = region || resolveRegion();
