@@ -959,6 +959,13 @@ async function run() {
         : process.env.ATOMGIT_REPOSITORY || process.env.ATOMGIT_REPO || process.env.GIT_REPOSITORY || ''
     }
   });
+  // ref 只接受分支名（口径对齐 code-metrics-action v1.0.7）：tag / commitId / 未知 ref 不推断
+  // 所属分支，直接跳过本次上报（不上传 OBS、不回调），并在上方输出 WARN 说明原因。
+  if (attribution.skipReport) {
+    console.log('[WARN] 本次跳过上报：ref 不是本地可见的分支名（见上方告警），SARIF 未上传、未回调');
+    setOutput('result', 'skipped');
+    return;
+  }
   const sarifFiles = [];
   let apiConsumed = false;
 

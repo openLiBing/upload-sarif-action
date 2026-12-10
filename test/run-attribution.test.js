@@ -218,31 +218,45 @@ test('run 接线：矩阵内同名仓（不同 owner）生成不同 OBS key 与�
   assert.match(keys[1], /^codeartscheck-results\/repo-x\/\d{8}\.\d{2}\/9100\/owner-b\/scan\.sarif$/);
 });
 
-test('run 接线：单仓显式 ref（40 位 sha）上报该 sha，不被平台事件 sha 覆盖', async () => {
+test('run 接线：ref 为 40 位 sha 时跳过上报（不上传 OBS、不回调）并告警', async () => {
   const state = { putKeys: [], callbackPayload: null };
   const sha = '47730efd5742287fdc25d9d3b0a1839cb6951f07';
   const ws = makeGitWorkspace('https://gitcode.com/openlibing/upload-sarif-action.git');
-  const { index, restore } = loadIndexWithStubs(
-    {
-      WORKSPACE: ws.dir,
-      INPUT_SARIF_FILE: ws.sarif,
-      INPUT_REF: sha,
-      ATOMGIT_REPOSITORY_URL: 'https://gitcode.com/openlibing/upload-sarif-action.git',
-      ATOMGIT_REPOSITORY: 'openlibing/upload-sarif-action',
-      ATOMGIT_REF_NAME: 'ci-main',
-      ATOMGIT_SHA: 'ci-platform-sha',
-      ATOMGIT_RUN_ID: '9101'
-    },
-    state
-  );
+  const chunks = [];
+  const originalWrite = process.stdout.write.bind(process.stdout);
+  process.stdout.write = (chunk, ...rest) => {
+    chunks.push(typeof chunk === 'string' ? chunk : String(chunk));
+    return originalWrite(chunk, ...rest);
+  };
+  let restore = null;
   try {
-    await index.run();
+    const loaded = loadIndexWithStubs(
+      {
+        WORKSPACE: ws.dir,
+        INPUT_SARIF_FILE: ws.sarif,
+        INPUT_REF: sha,
+        ATOMGIT_REPOSITORY_URL: 'https://gitcode.com/openlibing/upload-sarif-action.git',
+        ATOMGIT_REPOSITORY: 'openlibing/upload-sarif-action',
+        ATOMGIT_REF_NAME: 'ci-main',
+        ATOMGIT_SHA: 'ci-platform-sha',
+        ATOMGIT_RUN_ID: '9101'
+      },
+      state
+    );
+    restore = loaded.restore;
+    await loaded.index.run();
   } finally {
-    restore();
+    if (restore) {
+      restore();
+    }
+    process.stdout.write = originalWrite;
     ws.cleanup();
   }
-  assert.equal(state.callbackPayload.commitId, sha);
-  assert.equal(state.callbackPayload.repoUrl, 'https://gitcode.com/openlibing/upload-sarif-action.git');
+  const output = chunks.join('');
+  assert.equal(state.putKeys.length, 0, '跳过上报时不得上传 OBS');
+  assert.equal(state.callbackPayload, null, '跳过上报时不得回调');
+  assert.ok(output.includes('不是本地可见的分支名'), `应告警 ref 非分支：\n${output.slice(-2000)}`);
+  assert.ok(output.includes('本次跳过上报'), '应明确说明跳过上报');
 });
 
 /** 以指定 codecheck_task_url 跑一遍主流程，返回捕获的整段 stdout 与桩状态 */
