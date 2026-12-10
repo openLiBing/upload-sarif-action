@@ -26490,8 +26490,10 @@ function readTaskParams() {
       region = region || parsed.region;
       console.log(`[INFO] 从 codeCheck_task_url 解析 project_id/task_id/region/jobId: ${parsed.projectId} / ${parsed.taskId} / ${parsed.region} / ${parsed.jobId}`);
     } else {
-      // 回显前剥掉内嵌凭证与 query/fragment，再清控制字符（任务 URL 可能带 token 参数、也可能带转义符）
-      console.log(`[WARN] 无法从 codeCheck_task_url 解析参数: ${describeRepoRef(taskUrl)}`);
+      // 回显前先从第一个 query/fragment 分隔符起截断（查询段可能含内嵌换行，正则未必剥干净），
+      // 再走统一日志出口脱敏并清控制字符
+      const safeTaskUrl = describeRepoRef(String(taskUrl).split(/[?#]/, 1)[0]);
+      console.log(`[WARN] 无法从 codeCheck_task_url 解析参数: ${safeTaskUrl}`);
     }
   }
   region = region || resolveRegion();
@@ -28325,8 +28327,10 @@ function resolveAttribution(params) {
     commitId = refInput.toLowerCase();
     commitSource = 'ref';
   }
-  // 产物模式（目标仓未 checkout）显式传分支名：branch 按声明值上报，但 commitId 只能取平台 sha，
-  // 三者不同源。README 承诺「只填分支时日志会给出告警」，此前仅 ref 缺省才告警，这里补齐。
+  // 产物模式（目标仓未 checkout）显式传了非 40 位 SHA 的 ref（分支 / tag / 非法值被忽略后）：
+  // branch 按声明值上报，但 commitId 只能取平台 sha，三者不同源。
+  // README 承诺「只填分支时日志会给出告警」，此前仅 ref 缺省才告警，这里补齐（文案只陈述实际行为，
+  // 不断言 ref 一定是分支——tag 与非法值同样会走到这里）。
   if (
     repositoryInput &&
     refInput &&
@@ -28335,8 +28339,9 @@ function resolveAttribution(params) {
     (gitRootRelation === 'other' || gitRootRelation === 'none')
   ) {
     console.log(
-      `[WARN] ref=${scrub(refInput)} 是分支名，产物模式无目标仓工作副本，commitId 回落平台 sha ` +
-        `${scrub(commitId) || '(空)'}，可能不属于目标仓 ${describeRepoRef(repositoryInput)}；建议改填 40 位 sha`
+      `[WARN] ref=${scrub(refInput)} 不是 40 位提交 SHA（分支 / tag / 非法值），产物模式无目标仓工作副本，` +
+        `commitId 回落平台 sha ${scrub(commitId) || '(空)'}，可能不属于目标仓 ${describeRepoRef(repositoryInput)}；` +
+        '如需精确归因请填 40 位 sha'
     );
   }
 
@@ -29030,7 +29035,8 @@ function extractCleanGitUrl(url) {
   return String(url || '')
     .replace(/([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)(?!git@)[^/]*@/, '$1')
     .replace(/^(?!git@)[^@/\s]+@([^@/\s:]+:)/, '$1')
-    .replace(/[?#].*$/, '');
+    // query/fragment 可能含内嵌换行，`.` 不匹配换行会让剥离失效，这里用 [\s\S] 吃掉剩余全部内容
+    .replace(/[?#][\s\S]*$/, '');
 }
 
 // git 传输协议白名单（scheme 大小写不敏感）：完整 URL 仅允许这些协议，

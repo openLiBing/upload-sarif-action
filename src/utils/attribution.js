@@ -322,8 +322,10 @@ function resolveAttribution(params) {
     commitId = refInput.toLowerCase();
     commitSource = 'ref';
   }
-  // 产物模式（目标仓未 checkout）显式传分支名：branch 按声明值上报，但 commitId 只能取平台 sha，
-  // 三者不同源。README 承诺「只填分支时日志会给出告警」，此前仅 ref 缺省才告警，这里补齐。
+  // 产物模式（目标仓未 checkout）显式传了非 40 位 SHA 的 ref（分支 / tag / 非法值被忽略后）：
+  // branch 按声明值上报，但 commitId 只能取平台 sha，三者不同源。
+  // README 承诺「只填分支时日志会给出告警」，此前仅 ref 缺省才告警，这里补齐（文案只陈述实际行为，
+  // 不断言 ref 一定是分支——tag 与非法值同样会走到这里）。
   if (
     repositoryInput &&
     refInput &&
@@ -332,8 +334,9 @@ function resolveAttribution(params) {
     (gitRootRelation === 'other' || gitRootRelation === 'none')
   ) {
     console.log(
-      `[WARN] ref=${scrub(refInput)} 是分支名，产物模式无目标仓工作副本，commitId 回落平台 sha ` +
-        `${scrub(commitId) || '(空)'}，可能不属于目标仓 ${describeRepoRef(repositoryInput)}；建议改填 40 位 sha`
+      `[WARN] ref=${scrub(refInput)} 不是 40 位提交 SHA（分支 / tag / 非法值），产物模式无目标仓工作副本，` +
+        `commitId 回落平台 sha ${scrub(commitId) || '(空)'}，可能不属于目标仓 ${describeRepoRef(repositoryInput)}；` +
+        '如需精确归因请填 40 位 sha'
     );
   }
 

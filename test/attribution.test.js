@@ -909,11 +909,43 @@ test('产物模式只填分支名：branch 按声明值上报，commitId 回落�
       assert.equal(result.branch, 'release/2026.11');
       assert.equal(result.commitId, PLATFORM.commitId);
       assert.equal(result.commitSource, 'platform');
-      const warn = logs.find((line) => line.startsWith('[WARN]') && line.includes('是分支名'));
+      const warn = logs.find((line) => line.startsWith('[WARN]') && line.includes('不是 40 位提交 SHA'));
       assert.ok(warn, '产物模式只填分支必须告警');
       assert.match(warn, /回落平台 sha/);
-      assert.match(warn, /建议改填 40 位 sha/);
+      assert.match(warn, /如需精确归因请填 40 位 sha/);
       assert.match(warn, /repo-a/);
+      assert.equal(warn.includes('是分支名'), false, '文案不得断言 ref 一定是分支名');
+    }
+  );
+});
+
+test('产物模式只传合法 tag：同样告警且文案不断言是分支名', () => {
+  withWorkspace(
+    (dir) => {
+      fs.mkdirSync(path.join(dir, '.git'));
+    },
+    (dir) => {
+      const run = makeRunner({ 'remote get-url origin': PLATFORM.repoUrl });
+      const { result, logs } = captureLogs(() =>
+        resolveAttribution({
+          inputs: {
+            repository: 'https://gitcode.com/openlibing/repo-a.git',
+            ref: 'v1.0.3'
+          },
+          workspace: dir,
+          isGitHub: false,
+          platform: PLATFORM,
+          run,
+          netRun: makeRunner({})
+        })
+      );
+      assert.equal(result.gitRootRelation, 'other');
+      assert.equal(result.branch, 'v1.0.3');
+      assert.equal(result.commitId, PLATFORM.commitId);
+      const warn = logs.find((line) => line.startsWith('[WARN]') && line.includes('不是 40 位提交 SHA'));
+      assert.ok(warn, '产物模式传 tag 同样必须告警');
+      assert.match(warn, /tag/);
+      assert.equal(warn.includes('是分支名'), false, '文案不得断言 ref 一定是分支名');
     }
   );
 });

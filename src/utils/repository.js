@@ -22,7 +22,8 @@ function extractCleanGitUrl(url) {
   return String(url || '')
     .replace(/([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)(?!git@)[^/]*@/, '$1')
     .replace(/^(?!git@)[^@/\s]+@([^@/\s:]+:)/, '$1')
-    .replace(/[?#].*$/, '');
+    // query/fragment 可能含内嵌换行，`.` 不匹配换行会让剥离失效，这里用 [\s\S] 吃掉剩余全部内容
+    .replace(/[?#][\s\S]*$/, '');
 }
 
 // git 传输协议白名单（scheme 大小写不敏感）：完整 URL 仅允许这些协议，

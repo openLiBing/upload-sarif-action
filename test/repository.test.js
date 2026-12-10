@@ -29,6 +29,9 @@ test('extractCleanGitUrl 剥除 URL 内嵌凭证并保留 ssh 标准用户名', 
   assert.equal(extractCleanGitUrl(`git@${HOST}:o/r.git`), `git@${HOST}:o/r.git`);
   assert.equal(extractCleanGitUrl(`token@${HOST}:o/r.git`), `${HOST}:o/r.git`);
   assert.equal(extractCleanGitUrl(`https://${HOST}/o/r.git?token=abc#frag`), `https://${HOST}/o/r.git`);
+  // query 段含内嵌换行：剥离必须仍然生效（`.` 不匹配换行会让 [?#].*$ 失效）
+  assert.equal(extractCleanGitUrl(`https://${HOST}/o/r.git?token=abc\nLEAKED`), `https://${HOST}/o/r.git`);
+  assert.equal(extractCleanGitUrl(`https://${HOST}/o/r.git#frag\nLEAKED`), `https://${HOST}/o/r.git`);
 });
 
 test('isFullGitUrl 只接受带完整 owner/repo 路径的 URL', () => {

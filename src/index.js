@@ -422,8 +422,10 @@ function readTaskParams() {
       region = region || parsed.region;
       console.log(`[INFO] 从 codeCheck_task_url 解析 project_id/task_id/region/jobId: ${parsed.projectId} / ${parsed.taskId} / ${parsed.region} / ${parsed.jobId}`);
     } else {
-      // 回显前剥掉内嵌凭证与 query/fragment，再清控制字符（任务 URL 可能带 token 参数、也可能带转义符）
-      console.log(`[WARN] 无法从 codeCheck_task_url 解析参数: ${describeRepoRef(taskUrl)}`);
+      // 回显前先从第一个 query/fragment 分隔符起截断（查询段可能含内嵌换行，正则未必剥干净），
+      // 再走统一日志出口脱敏并清控制字符
+      const safeTaskUrl = describeRepoRef(String(taskUrl).split(/[?#]/, 1)[0]);
+      console.log(`[WARN] 无法从 codeCheck_task_url 解析参数: ${safeTaskUrl}`);
     }
   }
   region = region || resolveRegion();
