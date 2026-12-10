@@ -941,28 +941,37 @@ async function run() {
 
   // 多仓归因（v1.0.3）：repository / ref / path 三个可选输入 + 扫描根 git 推断。
   // 三输入缺省时 platform 值原样透传，与 v1.0.2 逐字段一致（单仓零回归）。
-  const attribution = resolveAttribution({
-    inputs: {
-      repository: getInput('repository'),
-      ref: getInput('ref'),
-      path: getInput('path')
-    },
-    workspace,
-    isGitHub: IS_GITHUB,
-    platform: {
-      repoUrl: buildCallbackRepoUrl(),
-      branch: resolveBranch(),
-      commitId: platformCommitId,
-      repoName: resolveRepoBaseName(),
-      repo: IS_GITHUB
-        ? process.env.GITHUB_REPOSITORY || ''
-        : process.env.ATOMGIT_REPOSITORY || process.env.ATOMGIT_REPO || process.env.GIT_REPOSITORY || ''
-    }
-  });
+  // 归因参数非法（repository 形态 / path 越界或不存在）会 throw；此处统一收口为 result=failed，
+  // 与其它失败出口一致，避免消费方拿不到失败信号。
+  let attribution;
+  try {
+    attribution = resolveAttribution({
+      inputs: {
+        repository: getInput('repository'),
+        ref: getInput('ref'),
+        path: getInput('path')
+      },
+      workspace,
+      isGitHub: IS_GITHUB,
+      platform: {
+        repoUrl: buildCallbackRepoUrl(),
+        branch: resolveBranch(),
+        commitId: platformCommitId,
+        repoName: resolveRepoBaseName(),
+        repo: IS_GITHUB
+          ? process.env.GITHUB_REPOSITORY || ''
+          : process.env.ATOMGIT_REPOSITORY || process.env.ATOMGIT_REPO || process.env.GIT_REPOSITORY || ''
+      }
+    });
+  } catch (err) {
+    console.log(`[ERROR] 归因参数校验失败: ${err && err.message ? err.message : String(err)}`);
+    setOutput('result', 'failed');
+    process.exit(1);
+  }
   // ref 只接受分支名（口径对齐 code-metrics-action v1.0.7）：tag / commitId / 未知 ref 不推断
   // 所属分支，直接跳过本次上报（不上传 OBS、不回调），并在上方输出 WARN 说明原因。
   if (attribution.skipReport) {
-    console.log('[WARN] 本次跳过上报：ref 不是本地可见的分支名（见上方告警），SARIF 未上传、未回调');
+    console.log('[WARN] 本次跳过上报：见上方告警（ref 为 40 位 commitId，或有工作副本但 ref 不是本地分支），SARIF 未上传、未回调');
     setOutput('result', 'skipped');
     return;
   }

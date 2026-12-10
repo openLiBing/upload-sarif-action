@@ -255,7 +255,7 @@ test('run 接线：ref 为 40 位 sha 时跳过上报（不上传 OBS、不回�
   const output = chunks.join('');
   assert.equal(state.putKeys.length, 0, '跳过上报时不得上传 OBS');
   assert.equal(state.callbackPayload, null, '跳过上报时不得回调');
-  assert.ok(output.includes('不是本地可见的分支名'), `应告警 ref 非分支：\n${output.slice(-2000)}`);
+  assert.ok(output.includes('是 40 位 commitId'), `应告警 ref 为 commitId：\n${output.slice(-2000)}`);
   assert.ok(output.includes('本次跳过上报'), '应明确说明跳过上报');
 });
 
@@ -329,4 +329,52 @@ test('run 接线：userinfo 含未编码分隔符的任务 URL 也不泄露凭�
     assert.equal(output.includes(leaked), false, `日志不得出现凭证片段 ${leaked}：${output.slice(-2000)}`);
   }
   assert.equal(state.putKeys.length, 1);
+});
+
+
+test('run 接线：归因参数非法时输出 result=failed 并以退出码 1 结束', async () => {
+  const state = { putKeys: [], callbackPayload: null };
+  const ws = makeGitWorkspace('https://gitcode.com/openlibing/upload-sarif-action.git');
+  const chunks = [];
+  const originalWrite = process.stdout.write.bind(process.stdout);
+  process.stdout.write = (chunk, ...rest) => {
+    chunks.push(typeof chunk === 'string' ? chunk : String(chunk));
+    return originalWrite(chunk, ...rest);
+  };
+  const originalExit = process.exit;
+  let exitCode = null;
+  process.exit = (code) => {
+    exitCode = code === undefined ? 0 : code;
+    throw new Error('__EXIT__');
+  };
+  let restore = null;
+  try {
+    const loaded = loadIndexWithStubs(
+      {
+        WORKSPACE: ws.dir,
+        INPUT_SARIF_FILE: ws.sarif,
+        INPUT_REPOSITORY: 'not-a-valid-repository',
+        ATOMGIT_REPOSITORY_URL: 'https://gitcode.com/openlibing/upload-sarif-action.git',
+        ATOMGIT_REPOSITORY: 'openlibing/upload-sarif-action',
+        ATOMGIT_REF_NAME: 'ci-main',
+        ATOMGIT_SHA: 'ci-platform-sha',
+        ATOMGIT_RUN_ID: '9103'
+      },
+      state
+    );
+    restore = loaded.restore;
+    await assert.rejects(() => loaded.index.run(), /__EXIT__/);
+  } finally {
+    if (restore) {
+      restore();
+    }
+    process.exit = originalExit;
+    process.stdout.write = originalWrite;
+    ws.cleanup();
+  }
+  const output = chunks.join('');
+  assert.equal(exitCode, 1, `退出码应为 1，实际 ${exitCode}`);
+  assert.ok(output.includes('归因参数校验失败'), `应输出 [ERROR] 归因参数校验失败：\n${output.slice(-2000)}`);
+  assert.equal(state.putKeys.length, 0, '参数非法时不得上传 OBS');
+  assert.equal(state.callbackPayload, null, '参数非法时不得回调');
 });
