@@ -479,9 +479,9 @@ test('产物模式（CI 仓被 checkout）：不拿 CI 仓 HEAD/分支冒充目�
       });
       assert.equal(res.gitRoot, dir);
       assert.equal(res.gitRootRelation, 'other');
-      // ref=master 在扫描根（CI 仓）本地不可见 → 按「非分支」跳过上报，不改用 CI 仓 HEAD/分支
-      assert.equal(res.skipReport, true);
-      assert.equal(res.branch, PLATFORM.branch);
+      // 产物模式无目标仓工作副本：ref 无法本地校验，按声明值上报（不借用 CI 仓 HEAD/分支）
+      assert.equal(res.skipReport, false);
+      assert.equal(res.branch, 'master');
       assert.equal(res.commitId, PLATFORM.commitId);
       assert.equal(res.commitSource, 'platform');
     }
@@ -809,7 +809,7 @@ test('ref 为 40 位 sha：跳过上报并告警', () => {
       assert.equal(result.skipReport, true);
       assert.equal(result.commitId, PLATFORM.commitId);
       assert.equal(result.commitSource, 'platform');
-      assert.ok(logs.some((line) => line.includes('不是本地可见的分支名')));
+      assert.ok(logs.some((line) => line.includes('是 40 位 commitId')));
     }
   );
 });
@@ -887,6 +887,54 @@ test('多仓 target 且 detached HEAD 未传 ref：回落平台分支并告警',
       assert.equal(result.branch, PLATFORM.branch);
       assert.equal(result.commitId, 'target-head');
       assert.ok(logs.some((line) => line.includes('detached HEAD') && line.includes('回落平台分支')));
+    }
+  );
+});
+
+
+test('产物模式传 tag 名：无工作副本无法校验，按声明值上报并告警', () => {
+  withWorkspace(
+    (dir) => {
+      fs.mkdirSync(path.join(dir, '.git'));
+    },
+    (dir) => {
+      const { result, logs } = captureLogs(() =>
+        resolveAttribution({
+          inputs: {
+            repository: 'https://gitcode.com/openlibing/repo-a.git',
+            ref: 'v1.0.3'
+          },
+          workspace: dir,
+          isGitHub: false,
+          platform: PLATFORM,
+          run: makeRunner({ 'remote get-url origin': PLATFORM.repoUrl })
+        })
+      );
+      assert.equal(result.gitRootRelation, 'other');
+      assert.equal(result.skipReport, false);
+      assert.equal(result.branch, 'v1.0.3');
+      const warn = logs.find((line) => line.includes('无法本地校验是否为分支'));
+      assert.ok(warn, '产物模式无法校验 ref 必须告警');
+      assert.match(warn, /按声明值上报/);
+    }
+  );
+});
+
+test('无 .git（none）且显式传分支名：按声明值上报，不跳过', () => {
+  withWorkspace(
+    () => {},
+    (dir) => {
+      const res = resolveAttribution({
+        inputs: { repository: 'https://gitcode.com/openlibing/repo-a.git', ref: 'release' },
+        workspace: dir,
+        isGitHub: false,
+        platform: PLATFORM,
+        run: makeRunner({})
+      });
+      assert.equal(res.gitRootRelation, 'none');
+      assert.equal(res.skipReport, false);
+      assert.equal(res.branch, 'release');
+      assert.equal(res.commitId, PLATFORM.commitId);
     }
   );
 });

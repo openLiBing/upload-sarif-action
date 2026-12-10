@@ -234,7 +234,7 @@ function resolveAttribution(params) {
     }
   }
   if (!gitRoot && (repositoryInput || refInput)) {
-    console.log('[WARN] 多仓模式未找到扫描根 .git，commitId 将回落 ref/平台触发 sha，可能不代表目标仓');
+    console.log('[WARN] 多仓模式未找到扫描根 .git，commitId 将取平台触发 sha，可能不代表目标仓');
   }
   if (gitRoot && gitRootRelation === 'other') {
     console.log(
@@ -248,22 +248,37 @@ function resolveAttribution(params) {
     console.log(
       `[WARN] 未传 ref：branch/commitId 取自流水线仓上下文（branch=${scrub(platform.branch) || '(空)'}，` +
         'commitId 来源=platform），可能不属于目标仓 ' +
-        `${describeRepoRef(repositoryInput)}；产物模式建议显式传 ref（分支或 40 位 sha）`
+        `${describeRepoRef(repositoryInput)}；产物模式请显式传目标仓分支名（不支持 tag / commitId）`
     );
   }
 
   // ---- branch / 是否跳过上报 ----
-  // 口径对齐 code-metrics-action v1.0.7：ref 只接受分支名。tag / commitId / 未知 ref 不推断
-  // 所属分支（同一提交可能属于多个分支，选哪个都是猜；浅克隆候选也不全），直接跳过本次上报。
+  // 口径对齐 code-metrics-action v1.0.7：`ref` 只接受分支名，不推断 tag / commitId 的所属分支。
+  // 有目标仓工作副本（target / platform）时用本地引用校验；无工作副本（other / none）时无法校验，
+  // 按声明值上报并告警（tag 与分支名在字符串上不可区分，由调用方保证）。40 位 commitId 一律跳过。
   let branch = String(platform.branch || '');
   let skipReport = false;
+  const hasWorktree = gitRootRelation === 'target' || gitRootRelation === 'platform';
   if (refInput) {
     if (!isSafeRef(refInput)) {
       console.log(`[WARN] ref=${scrub(refInput)} 不是合法的 git 引用（含非法字符），已忽略解析，回落平台分支`);
+    } else if (isFullSha(refInput)) {
+      skipReport = true;
+      console.log(
+        `[WARN] ref=${scrub(refInput)} 是 40 位 commitId，平台按分支登记扫描记录，无法上报；` +
+          '本次跳过上报（不上传 OBS、不回调），请改填分支名'
+      );
+    } else if (!hasWorktree) {
+      // 产物模式（扫描根不是目标仓工作副本 / 无 .git）：没有本地引用可校验，按声明值上报
+      branch = refInput;
+      console.log(
+        `[WARN] ref=${scrub(refInput)} 无目标仓工作副本（扫描根身份：${gitRootRelation}），` +
+          '无法本地校验是否为分支，按声明值上报；如为 tag 请改填分支名'
+      );
     } else if (!isLocalBranchName(gitRoot, refInput, run)) {
       skipReport = true;
       console.log(
-        `[WARN] ref=${scrub(refInput)} 不是本地可见的分支名（tag / commitId / 未知 ref）；` +
+        `[WARN] ref=${scrub(refInput)} 不是本地可见的分支名（tag / 未知 ref）；` +
           '平台按分支登记扫描记录，本次跳过上报（不上传 OBS、不回调），请改填分支名'
       );
     } else {
