@@ -257,15 +257,30 @@ function resolveAttribution(params) {
   // 只有 target / platform 两种关系下本地 git 才可信：target 走 HEAD 推断，
   // platform（单仓）只在**显式 ref** 时解析——ref 缺省仍透传平台值，保证三输入缺省零回归。
   let branch = String(platform.branch || '');
+  let refResolvedCommit = '';
   if (refInput) {
     if (!isSafeRef(refInput)) {
       console.log(`[WARN] ref=${scrub(refInput)} 不是合法的 git 引用（含非法字符），已忽略解析，回落平台分支`);
     } else if (gitRootRelation === 'target' || gitRootRelation === 'platform') {
       const res = resolveBranchForRef(gitRoot, refInput, run, netRun);
       logBranchResolution(refInput, res);
-      branch = res.branch || String(platform.branch || '');
-      if (res.branch === null) {
-        console.log(`[WARN] ref=${scrub(refInput)} 未能解析到所属分支，已回落平台分支 ${scrub(platform.branch)}`);
+      refResolvedCommit = String(res.commit || '');
+      if (res.branch) {
+        branch = res.branch;
+      } else if (gitRootRelation === 'target') {
+        // 扫描根就是目标仓：解析不到所属分支时按用户声明的 ref 上报，不借流水线仓（另一仓）的分支冒充。
+        // 与 ref 缺省路径 inferBranchFromGit 的「保留 tag」兜底同口径，避免跨仓串味。
+        branch = refInput;
+        console.log(
+          `[WARN] ref=${scrub(refInput)} 未能解析到所属分支，按声明值上报` +
+            '（扫描根即目标仓，不回落流水线仓分支）'
+        );
+      } else {
+        // 单仓（扫描根即平台仓）：平台分支与扫描根同仓，回落语义成立。
+        branch = String(platform.branch || '');
+        console.log(
+          `[WARN] ref=${scrub(refInput)} 未能解析到所属分支，已回落平台分支 ${scrub(platform.branch)}（与扫描根同仓）`
+        );
       }
     } else {
       // 无目标仓工作副本（产物模式）：按用户声明值上报，不拿 CI 仓的分支解析结果冒充
@@ -291,6 +306,14 @@ function resolveAttribution(params) {
     if (head) {
       commitId = head;
       commitSource = 'scan-root';
+      // 显式 ref 解析出的提交与扫描根 HEAD 不同：branch 指向的提交不是被扫描的代码，
+      // 回流平台会形成「分支 ≠ 提交」的错配，必须显式告警（commitId 仍以扫描根 HEAD 为准）。
+      if (refResolvedCommit && refResolvedCommit !== head) {
+        console.log(
+          `[WARN] ref=${scrub(refInput)} 解析出的提交 ${scrub(refResolvedCommit)} 与扫描根 HEAD ${scrub(head)} 不一致，` +
+            'commitId 仍以扫描根 HEAD 为准，请确认扫描代码与上报分支是否同一份'
+        );
+      }
     } else if (isFullSha(refInput)) {
       commitId = refInput.toLowerCase();
       commitSource = 'ref';

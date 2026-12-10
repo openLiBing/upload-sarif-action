@@ -137,7 +137,7 @@ inputs:
       validation:
         required_message: ""
   ref:
-    description: "目标仓引用（可选，与 checkout 参数同名），支持分支 / tag / commitId 三形态。行为取决于是否存在目标仓工作副本：① 有目标仓工作副本（源码模式、单仓）时做本地解析——分支名原样上报；tag / commitId 先解析为该提交所属分支再上报（规则：分支顶端命中 → 默认分支 → 字典序首个，候选见 [branch] 日志；浅克隆候选为空时补一次 fetch --unshallow 后重查），解析不到回落平台分支并告警；40 位 sha 在无目标仓 HEAD 时作为回调 commitId。② 产物模式（目标仓未 checkout）不做本地解析：branch 按 ref 声明值上报，40 位 sha 仍作为 commitId。ref 须为合法 git 引用名，非法值不进入 git 参数。缺省时单仓沿用平台上下文，多仓模式从扫描根 git 元数据推断；目标仓未 checkout（产物模式）且缺省 ref 时，branch/commitId 取自流水线仓上下文并显式告警"
+    description: "目标仓引用（可选，与 checkout 参数同名），支持分支 / tag / commitId 三形态。行为取决于是否存在目标仓工作副本：① 有目标仓工作副本（源码模式、单仓）时做本地解析——分支名原样上报；tag / commitId 先解析为该提交所属分支再上报（规则：分支顶端命中 → 默认分支 → 字典序首个，候选见 [branch] 日志；浅克隆候选为空时补一次 fetch --unshallow 后重查），解析不到时按扫描根身份回落——扫描根就是目标仓则按 ref 声明值上报并告警，单仓（扫描根即平台仓）则回落平台分支并告警；40 位 sha 在无目标仓 HEAD 时作为回调 commitId，若解析出的提交与扫描根 HEAD 不一致会告警（commitId 仍以扫描根 HEAD 为准）。② 产物模式（目标仓未 checkout）不做本地解析：branch 按 ref 声明值上报，40 位 sha 仍作为 commitId。ref 须为合法 git 引用名，非法值不进入 git 参数。缺省时单仓沿用平台上下文，多仓模式从扫描根 git 元数据推断；目标仓未 checkout（产物模式）且缺省 ref 时，branch/commitId 取自流水线仓上下文并显式告警"
     required: false
     default: ""
     layout:

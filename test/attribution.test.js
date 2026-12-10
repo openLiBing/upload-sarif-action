@@ -497,7 +497,7 @@ test('非法 ref：告警并回落平台分支，不进入解析', () => {
   );
 });
 
-test('ref 无法解析到分支且无默认分支：告警并回落平台分支', () => {
+test('扫描根即目标仓且 ref 无法解析到分支（默认分支也不可得）：按声明值上报并告警', () => {
   withWorkspace(
     (dir) => {
       fs.mkdirSync(path.join(dir, '.git'));
@@ -520,15 +520,65 @@ test('ref 无法解析到分支且无默认分支：告警并回落平台分支'
         'ls-remote --heads origin': new Error('offline'),
         'rev-parse HEAD': 'c1'
       });
-      const res = resolveAttribution({
-        inputs: { repository: 'https://gitcode.com/openlibing/repo-a.git', ref: 'c1' },
-        workspace: dir,
-        isGitHub: false,
-        platform: PLATFORM,
-        run,
-        netRun: run
+      const { result, logs } = captureLogs(() =>
+        resolveAttribution({
+          inputs: { repository: 'https://gitcode.com/openlibing/repo-a.git', ref: 'c1' },
+          workspace: dir,
+          isGitHub: false,
+          platform: PLATFORM,
+          run,
+          netRun: run
+        })
+      );
+      assert.equal(result.gitRootRelation, 'target');
+      // 扫描根就是目标仓：不借流水线仓（CI 仓）的分支冒充，按声明值上报
+      assert.equal(result.branch, 'c1');
+      assert.notEqual(result.branch, PLATFORM.branch);
+      const warn = logs.find((line) => line.startsWith('[WARN]') && line.includes('未能解析到所属分支'));
+      assert.ok(warn, '解析失败必须告警');
+      assert.match(warn, /按声明值上报/);
+    }
+  );
+});
+
+test('单仓且 ref 无法解析到分支（默认分支也不可得）：回落平台分支并告警', () => {
+  withWorkspace(
+    (dir) => {
+      fs.mkdirSync(path.join(dir, '.git'));
+    },
+    (dir) => {
+      const run = makeRunner({
+        'remote get-url origin': PLATFORM.repoUrl,
+        remote: 'origin',
+        'rev-parse --abbrev-ref --symbolic-full-name @{upstream}': new Error('no upstream'),
+        'rev-parse --verify --quiet refs/heads/c1': new Error('no branch'),
+        'rev-parse --verify --quiet refs/remotes/origin/c1': new Error('no remote branch'),
+        'rev-parse --verify --quiet c1^{commit}': 'c1',
+        'for-each-ref --contains c1 --format=%(refname) %(objectname) refs/remotes/': '',
+        'for-each-ref --contains c1 --format=%(refname) %(objectname) refs/heads/': '',
+        'rev-parse --is-shallow-repository': 'false',
+        'symbolic-ref --short refs/remotes/origin/HEAD': new Error('no symref'),
+        'ls-remote --symref origin HEAD': new Error('offline'),
+        'rev-parse --verify --quiet refs/heads/main': new Error('no main'),
+        'rev-parse --verify --quiet refs/heads/master': new Error('no master'),
+        'ls-remote --heads origin': new Error('offline')
       });
-      assert.equal(res.branch, PLATFORM.branch);
+      const { result, logs } = captureLogs(() =>
+        resolveAttribution({
+          inputs: { ref: 'c1' },
+          workspace: dir,
+          isGitHub: false,
+          platform: PLATFORM,
+          run,
+          netRun: run
+        })
+      );
+      assert.equal(result.gitRootRelation, 'platform');
+      // 单仓：平台分支与扫描根同仓，回落语义成立
+      assert.equal(result.branch, PLATFORM.branch);
+      const warn = logs.find((line) => line.startsWith('[WARN]') && line.includes('未能解析到所属分支'));
+      assert.ok(warn, '解析失败必须告警');
+      assert.match(warn, /已回落平台分支/);
     }
   );
 });
@@ -863,6 +913,46 @@ test('单仓模式显式 ref（tag）：按所属分支归因', () => {
       assert.equal(res.branch, 'master');
       // 单仓缺省 commitId 仍是平台 sha（不因解析分支而变化）
       assert.equal(res.commitId, PLATFORM.commitId);
+    }
+  );
+});
+
+test('扫描根即目标仓：ref 解析出的提交与 HEAD 不一致时告警，commitId 仍取 HEAD', () => {
+  withWorkspace(
+    (dir) => {
+      fs.mkdirSync(path.join(dir, '.git'));
+    },
+    (dir) => {
+      const run = makeRunner({
+        'remote get-url origin': 'https://gitcode.com/openlibing/repo-a.git',
+        remote: 'origin',
+        'rev-parse --abbrev-ref --symbolic-full-name @{upstream}': new Error('no upstream'),
+        'rev-parse --verify --quiet refs/heads/v1.0.2': new Error('not a branch'),
+        'rev-parse --verify --quiet refs/remotes/origin/v1.0.2': new Error('not a remote branch'),
+        'rev-parse --verify --quiet v1.0.2^{commit}': 'tag-commit-sha',
+        'for-each-ref --contains tag-commit-sha --format=%(refname) %(objectname) refs/remotes/':
+          'refs/remotes/origin/master tag-commit-sha',
+        'rev-parse --is-shallow-repository': 'false',
+        'rev-parse HEAD': 'scan-head-sha'
+      });
+      const { result, logs } = captureLogs(() =>
+        resolveAttribution({
+          inputs: { repository: 'https://gitcode.com/openlibing/repo-a.git', ref: 'v1.0.2' },
+          workspace: dir,
+          isGitHub: false,
+          platform: PLATFORM,
+          run,
+          netRun: run
+        })
+      );
+      assert.equal(result.gitRootRelation, 'target');
+      assert.equal(result.branch, 'master');
+      assert.equal(result.commitId, 'scan-head-sha');
+      assert.equal(result.commitSource, 'scan-root');
+      const warn = logs.find((line) => line.includes('与扫描根 HEAD'));
+      assert.ok(warn, 'ref 解析出的提交与 HEAD 不一致必须告警');
+      assert.match(warn, /tag-commit-sha/);
+      assert.match(warn, /scan-head-sha/);
     }
   );
 });

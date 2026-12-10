@@ -524,7 +524,10 @@ function logBranchResolution(ref, res) {
     console.log(`[branch] ref=${value} 未能解析到所属分支（原因：${scrub(res.reason || '未知')}），已回落默认分支 ${branch}`);
     return;
   }
-  console.log(`[branch] ref=${value} 未能解析到所属分支且默认分支不可得，保留原值上报（${scrub(res.reason || '未知')}）`);
+  console.log(
+    `[branch] ref=${value} 未能解析到所属分支且默认分支不可得（${scrub(res.reason || '未知')}），` +
+      '回落策略由调用方按扫描根身份决定'
+  );
 }
 
 module.exports = {
