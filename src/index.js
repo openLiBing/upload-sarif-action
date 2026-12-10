@@ -16,7 +16,7 @@ const SarifGenerator = require('./sarif/SarifGenerator');
 const SarifNormalizer = require('./sarif/SarifNormalizer');
 const SarifUriNormalizer = require('./sarif/SarifUriNormalizer');
 const CodeArtsCheckApi = require('./api/CodeArtsCheckApi');
-const { resolveAttribution, describeRepoRef } = require('./utils/attribution');
+const { resolveAttribution } = require('./utils/attribution');
 
 // OIDC 签名 SDK：APIG V11-HMAC-SHA256 签名 + HTTPS 请求 + 自包含 OIDC 换证。
 // getCredentials() 通过 Actions 兼容流水线环境变量（ACTIONS_ID_TOKEN_REQUEST_URL/TOKEN）
@@ -422,10 +422,12 @@ function readTaskParams() {
       region = region || parsed.region;
       console.log(`[INFO] 从 codeCheck_task_url 解析 project_id/task_id/region/jobId: ${parsed.projectId} / ${parsed.taskId} / ${parsed.region} / ${parsed.jobId}`);
     } else {
-      // 回显前先从第一个 query/fragment 分隔符起截断（查询段可能含内嵌换行，正则未必剥干净），
-      // 再走统一日志出口脱敏并清控制字符
-      const safeTaskUrl = describeRepoRef(String(taskUrl).split(/[?#]/, 1)[0]);
-      console.log(`[WARN] 无法从 codeCheck_task_url 解析参数: ${safeTaskUrl}`);
+      // 不回显原始输入：任务 URL 可能内嵌凭证，且非法 / 未编码的输入（如 userinfo 内含未编码的 ? / #）
+      // 无法可靠脱敏——任何按分隔符截断都会破坏后续 @ 边界判断，反而把凭证片段留在日志里。
+      console.log(
+        '[WARN] 无法从 codeCheck_task_url 解析参数：已跳过回显原始地址（避免泄露其中的凭证）；' +
+          '请核对地址形态为 https://<codearts>/<project>/codecheck/task/<taskId> 后重试'
+      );
     }
   }
   region = region || resolveRegion();

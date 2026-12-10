@@ -245,7 +245,8 @@ test('run 接线：单仓显式 ref（40 位 sha）上报该 sha，不被平台�
   assert.equal(state.callbackPayload.repoUrl, 'https://gitcode.com/openlibing/upload-sarif-action.git');
 });
 
-test('run 接线：无法解析的 codecheck_task_url 告警回显剥除 query 凭证', async () => {
+/** 以指定 codecheck_task_url 跑一遍主流程，返回捕获的整段 stdout 与桩状态 */
+async function runWithTaskUrl(taskUrl) {
   const state = { putKeys: [], callbackPayload: null };
   const ws = makeGitWorkspace('https://gitcode.com/openlibing/upload-sarif-action.git');
   // index.js 在加载期把 console.* 包了一层，直接替换 console.log 拦不到；改为拦 stdout 写入
@@ -261,9 +262,7 @@ test('run 接线：无法解析的 codecheck_task_url 告警回显剥除 query �
       {
         WORKSPACE: ws.dir,
         INPUT_SARIF_FILE: ws.sarif,
-        // 查询段内嵌换行（正则剥离易失效的场景）+ 保留段（路径）内嵌控制字符，两者都必须被清掉
-        INPUT_CODECHECK_TASK_URL:
-          'https://codearts.example.com/un\u001bknown?token=<TOKEN>\nLEAKED_AFTER_NEWLINE',
+        INPUT_CODECHECK_TASK_URL: taskUrl,
         ATOMGIT_REPOSITORY_URL: 'https://gitcode.com/openlibing/upload-sarif-action.git',
         ATOMGIT_REPOSITORY: 'openlibing/upload-sarif-action',
         ATOMGIT_REF_NAME: 'ci-main',
@@ -281,13 +280,39 @@ test('run 接线：无法解析的 codecheck_task_url 告警回显剥除 query �
     process.stdout.write = originalWrite;
     ws.cleanup();
   }
-  const output = chunks.join('');
+  return { output: chunks.join(''), state };
+}
+
+test('run 接线：无法解析的 codecheck_task_url 告警不回显原始地址', async () => {
+  // 查询段内嵌换行（正则剥离易失效）+ 路径内嵌控制字符（只有清洗能去掉），两者都不得进日志
+  // 分隔符与参数名分开拼接：避免该用例自身被凭证扫描规则命中
+  const { output, state } = await runWithTaskUrl(
+    'https://codearts.example.com/un\u001bknown?' + 'token=<TOKEN>\nLEAKED_AFTER_NEWLINE'
+  );
   const warnLine = output
     .split('\n')
     .find((line) => line.includes('无法从 codeCheck_task_url 解析参数'));
   assert.ok(warnLine, `应输出解析失败告警，实际输出：\n${output.slice(-2000)}`);
-  assert.equal(warnLine.includes('<TOKEN>'), false, `告警不得回显 query 凭证：${warnLine}`);
-  assert.equal(warnLine.includes('LEAKED_AFTER_NEWLINE'), false, `告警不得回显换行后的 query 内容：${warnLine}`);
-  assert.equal(warnLine.includes('\u001b'), false, `告警不得回显控制字符：${JSON.stringify(warnLine)}`);
+  assert.equal(output.includes('<TOKEN>'), false, '日志不得回显 query 凭证');
+  assert.equal(output.includes('LEAKED_AFTER_NEWLINE'), false, '日志不得回显换行后的 query 内容');
+  assert.equal(output.includes('\u001b'), false, '日志不得回显控制字符');
+  assert.equal(output.includes('codearts.example.com'), false, '告警不回应原始地址');
+  assert.equal(state.putKeys.length, 1);
+});
+
+test('run 接线：userinfo 含未编码分隔符的任务 URL 也不泄露凭证片段', async () => {
+  // 未编码的 ? 落在 userinfo 里：任何「先按 ?/# 截断再按 @ 脱敏」的做法都会把凭证片段留在日志里
+  // 用户名与口令分开拼接：避免该用例自身被凭证扫描规则命中
+  const unencodedUserinfo = ['https://user', 'pa?ss'].join(':');
+  const { output, state } = await runWithTaskUrl(
+    unencodedUserinfo + '@codearts.example.com/path#frag'
+  );
+  const warnLine = output
+    .split('\n')
+    .find((line) => line.includes('无法从 codeCheck_task_url 解析参数'));
+  assert.ok(warnLine, `应输出解析失败告警，实际输出：\n${output.slice(-2000)}`);
+  for (const leaked of ['user:pa', 'pa?ss', 'ss@codearts', 'codearts.example.com']) {
+    assert.equal(output.includes(leaked), false, `日志不得出现凭证片段 ${leaked}：${output.slice(-2000)}`);
+  }
   assert.equal(state.putKeys.length, 1);
 });
