@@ -355,9 +355,10 @@ jobs:
           ref: ${{ matrix.ref }}
 ```
 
-- `ref` 怎么填取决于模式：
-  - **源码模式**（目标仓被 checkout 到工作区）：填分支或 40 位 sha 都可以，`commitId` 取目标仓 HEAD。
-  - **产物模式**（只有在 CI 仓，目标仓没有副本）：建议填 **40 位 sha**，插件直接把它作为 `commitId`；只填分支时拿不到目标仓提交，`commitId` 会回落到流水线仓的 sha，日志会给出告警。
+- `ref` **只接受分支名**（本地 `refs/heads/<ref>` 或任一 `refs/remotes/<remote>/<ref>` 可见）：
+  - **源码模式**（目标仓被 checkout 到工作区）：填目标仓的分支名，`branch` 原样上报，`commitId` 取目标仓 HEAD。
+  - **产物模式**（CI 仓里只有产物、没有目标仓副本）：同样只能填分支名——`branch` 原样上报，但 `commitId` 只能取流水线仓 sha，日志会给出告警。
+  - **tag / commitId 不能填**：平台按分支登记扫描记录，插件不推断所属分支，会**跳过本次上报**（不上传 OBS、不回调，`result=skipped`）并告警。
 - 产物链接需要鉴权时，在下载步骤自行带预签名/带时效链接；插件不接触下载凭证。
 
 ### GitHub 动态矩阵（改范围只动一个 JSON）
