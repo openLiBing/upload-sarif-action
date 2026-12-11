@@ -16,6 +16,7 @@ const SarifGenerator = require('./sarif/SarifGenerator');
 const SarifNormalizer = require('./sarif/SarifNormalizer');
 const SarifUriNormalizer = require('./sarif/SarifUriNormalizer');
 const CodeArtsCheckApi = require('./api/CodeArtsCheckApi');
+const { resolveAttribution } = require('./utils/attribution');
 
 // OIDC 签名 SDK：APIG V11-HMAC-SHA256 签名 + HTTPS 请求 + 自包含 OIDC 换证。
 // getCredentials() 通过 Actions 兼容流水线环境变量（ACTIONS_ID_TOKEN_REQUEST_URL/TOKEN）
@@ -421,7 +422,12 @@ function readTaskParams() {
       region = region || parsed.region;
       console.log(`[INFO] 从 codeCheck_task_url 解析 project_id/task_id/region/jobId: ${parsed.projectId} / ${parsed.taskId} / ${parsed.region} / ${parsed.jobId}`);
     } else {
-      console.log(`[WARN] 无法从 codeCheck_task_url 解析参数: ${taskUrl}`);
+      // 不回显原始输入：任务 URL 可能内嵌凭证，且非法 / 未编码的输入（如 userinfo 内含未编码的 ? / #）
+      // 无法可靠脱敏——任何按分隔符截断都会破坏后续 @ 边界判断，反而把凭证片段留在日志里。
+      console.log(
+        '[WARN] 无法从 codeCheck_task_url 解析参数：已跳过回显原始地址（避免泄露其中的凭证）；' +
+          '请核对地址形态为 https://<codearts>/<project>/codecheck/task/<taskId> 后重试'
+      );
     }
   }
   region = region || resolveRegion();
@@ -868,7 +874,7 @@ async function run() {
     pipelineRunId: workflowRunId,
     pipelineId,
     pipelineName,
-    commitId
+    commitId: platformCommitId
   } = resolvePlatformContext();
 
   // CodeArts Check API 凭证：优先 runner 注入的 IAM AK/SK（老方式），兜底 SDK 换取的 OIDC 临时凭证。
@@ -884,7 +890,7 @@ async function run() {
   console.log(`[INFO] 环境类型: ${isBetaEnv ? 'beta (测试环境)' : 'prod (正式环境)'}`);
   console.log('[INFO] 认证模式: OIDC 联邦认证（SDK 自包含换证，无需 huaweicloud-oidc-auth 插件）');
   console.log(`[INFO] 回调地址: ${callbackUrl}`);
-  console.log(`[INFO] 平台: ${IS_GITHUB ? 'GitHub Actions' : 'GitCode Actions'}，来源标记: ${SOURCE_CODE}，流水线上下文: pipelineId=${pipelineId || '(空)'}，pipelineRunId=${workflowRunId || '(空)'}，pipelineName=${pipelineName || '(空)'}，commitId=${commitId || '(空)'}`);
+  console.log(`[INFO] 平台: ${IS_GITHUB ? 'GitHub Actions' : 'GitCode Actions'}，来源标记: ${SOURCE_CODE}，流水线上下文: pipelineId=${pipelineId || '(空)'}，pipelineRunId=${workflowRunId || '(空)'}，pipelineName=${pipelineName || '(空)'}，commitId=${platformCommitId || '(空)'}`);
   console.log(`[INFO] CodeArts Check API 凭证: ${legacyAk && legacySk ? 'runner 注入 IAM AK/SK（老方式）' : 'OIDC 临时凭证（兜底）'}`);
 
   console.log('\n===== [1] 校验参数 =====');
@@ -932,6 +938,43 @@ async function run() {
 
   console.log('\n===== [3] 收集并生成 SARIF =====');
   const workspace = resolveWorkspace();
+
+  // 多仓归因（v1.0.3）：repository / ref / path 三个可选输入 + 扫描根 git 推断。
+  // 三输入缺省时 platform 值原样透传，与 v1.0.2 逐字段一致（单仓零回归）。
+  // 归因参数非法（repository 形态 / path 越界或不存在）会 throw；此处统一收口为 result=failed，
+  // 与其它失败出口一致，避免消费方拿不到失败信号。
+  let attribution;
+  try {
+    attribution = resolveAttribution({
+      inputs: {
+        repository: getInput('repository'),
+        ref: getInput('ref'),
+        path: getInput('path')
+      },
+      workspace,
+      isGitHub: IS_GITHUB,
+      platform: {
+        repoUrl: buildCallbackRepoUrl(),
+        branch: resolveBranch(),
+        commitId: platformCommitId,
+        repoName: resolveRepoBaseName(),
+        repo: IS_GITHUB
+          ? process.env.GITHUB_REPOSITORY || ''
+          : process.env.ATOMGIT_REPOSITORY || process.env.ATOMGIT_REPO || process.env.GIT_REPOSITORY || ''
+      }
+    });
+  } catch (err) {
+    console.log(`[ERROR] 归因参数校验失败: ${err && err.message ? err.message : String(err)}`);
+    setOutput('result', 'failed');
+    process.exit(1);
+  }
+  // ref 只接受分支名（口径对齐 code-metrics-action v1.0.7）：tag / commitId / 未知 ref 不推断
+  // 所属分支，直接跳过本次上报（不上传 OBS、不回调），并在上方输出 WARN 说明原因。
+  if (attribution.skipReport) {
+    console.log('[WARN] 本次跳过上报：见上方告警（ref 为 40 位 commitId，或有工作副本但 ref 不是本地分支），SARIF 未上传、未回调');
+    setOutput('result', 'skipped');
+    return;
+  }
   const sarifFiles = [];
   let apiConsumed = false;
 
@@ -1010,7 +1053,7 @@ async function run() {
   console.log('\n===== [3.5] SARIF uri 归一化（机器绝对路径 -> 相对仓库根） =====');
   // 部分工具（如 spotbugs）输出 runner 机器绝对路径，部分输出相对路径；统一剥离仓库根前缀，
   // 保证后端告警路径可读、无 snippet 时指纹跨机器稳定。
-  const repoRoot = resolveRepoRoot(workspace);
+  const repoRoot = resolveRepoRoot(attribution.scanRoot);
   normalizeSarifUriFiles(sarifFiles, repoRoot);
 
   console.log('\n===== [4] 检查并补齐代码片段（region.snippet） =====');
@@ -1024,16 +1067,21 @@ async function run() {
     }
   }
   // 始终兜底：ATOMGIT_WORKSPACE 下按文件名查找
-  sourceRoots.push(workspace);
+  sourceRoots.push(attribution.scanRoot);
   console.log(`[INFO] 源码根目录: ${sourceRoots.join(', ')}`);
   enrichSarifFiles(sarifFiles, sourceRoots);
 
   console.log('\n===== [5] 构建 OBS 路径 =====');
-  const repoBaseName = resolveRepoBaseName();
+  const repoBaseName = attribution.obsRepoName;
   const now = new Date();
   const dateStr = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}.${String(now.getHours()).padStart(2, '0')}`;
-  // 统一路径结构：{工具名前缀}-results/{仓库名}/{yyyyMMdd}.{HH}/{runId|manual}/{文件名}
-  const timePath = `${repoBaseName}/${dateStr}/${workflowRunId || 'manual'}`;
+  // 统一路径结构：{工具名前缀}-results/{仓库名}/{yyyyMMdd}.{HH}/{runId|manual}[/{owner}]/{文件名}
+  // 多仓模式下不同 owner 的同名仓会在同一次矩阵运行里算出相同的仓名 + 时间片 + runId + 文件名，
+  // 直接写入同一个 OBS key（后写覆盖先写，两次回调拿到同一份结果）；owner 段作为新增的区分维度。
+  // 注意：后端 ObsBucketServiceImpl 校验对象键第 2 段必须等于上报仓名，owner 绝不能挤进仓名段，
+  // 只能作为 runId 之后的新增段；单仓模式不追加该段，对象键格式与 v1.0.2 逐字符一致。
+  const ownerSegment = attribution.multiRepo && attribution.obsOwner ? `/${attribution.obsOwner}` : '';
+  const timePath = `${repoBaseName}/${dateStr}/${workflowRunId || 'manual'}${ownerSegment}`;
   // 路径前缀按工具名动态拼装（如 spotbugs-results / codeartscheck-results），工具名缺失时兜底 code-arts-check-results
   const sarifUploads = sarifFiles.map((f) => {
     const toolName = extractToolName(f);
@@ -1107,13 +1155,13 @@ async function run() {
   console.log('\n===== [7] 回调通知（失败指数退避重试，默认 3 次） =====');
   const obsUrls = isSingleFile ? sarifDownloadUrls[0] : sarifDownloadUrls;
   const callbackPayload = {
-    // GitHub 用 GITHUB_SERVER_URL + GITHUB_REPOSITORY 拼仓库地址，GitCode 保持 ATOMGIT_REPOSITORY_URL
-    repoUrl: buildCallbackRepoUrl(),
+    // 归因（v1.0.3）：repository 显式时为目标仓地址，缺省回落平台上下文（单仓既有行为）
+    repoUrl: attribution.repoUrl,
     pipelineId,
     pipelineName,
     pipelineRunId: workflowRunId || '',
-    branch: resolveBranch(),
-    commitId,
+    branch: attribution.branch,
+    commitId: attribution.commitId,
     // 后端 DTO 为 List<String>，恒传数组兼容新旧后端（旧版无 StringOrListDeserializer）
     obsUrl: Array.isArray(obsUrls) ? obsUrls : [obsUrls],
     category: category || '',

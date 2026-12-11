@@ -1,6 +1,6 @@
 {
   "name": "openlibing-upload-sarif",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "将任意工具产出的 SARIF 扫描结果上传到 OpenLibing（OIDC 认证）",
   "main": "src/index.js",
   "scripts": {
