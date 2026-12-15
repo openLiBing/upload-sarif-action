@@ -313,7 +313,7 @@ jobs:
           codeql database analyze ... --format=sarif-latest --output=reports/scan.sarif
 
       - name: upload-sarif
-        uses: openlibing/upload-sarif-action@v1.0.3
+        uses: openlibing/upload-sarif-action@v1.1.0
         with:
           sarif_file: reports/scan.sarif
           repository: ${{ matrix.repository }}
@@ -348,7 +348,7 @@ jobs:
           echo "sarif_path=reports/${{ matrix.sarif-file }}" >> "$ATOMGIT_OUTPUT"
 
       - name: upload-sarif
-        uses: openlibing/upload-sarif-action@v1.0.3
+        uses: openlibing/upload-sarif-action@v1.1.0
         with:
           sarif_file: ${{ steps.download.outputs.sarif_path }}
           repository: ${{ matrix.repository }}
