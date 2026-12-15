@@ -127,7 +127,7 @@ OBS 对象键的格式为（路径前缀按工具名动态拼装，与 pre-commi
 ```
 
 - `toolPrefix`: 根据每个 SARIF 的 `runs[0].tool.driver.name` 动态生成（如 `spotbugs-results`、`codeartscheck-results`）；工具名无法解析时兜底为 `code-arts-check-results`
-- `repoBaseName`: 优先取 `ATOMGIT_REPOSITORY`，GitHub 用 `GITHUB_REPOSITORY`，再兜底 `GIT_REPOSITORY`，取 `/` 最后一段作为仓库名；v1.0.3 起若显式传入 `repository`，改取目标仓名（净化后，非法回落平台仓名）
+- `repoBaseName`: 优先取 `ATOMGIT_REPOSITORY`，GitHub 用 `GITHUB_REPOSITORY`，再兜底 `GIT_REPOSITORY`，取 `/` 最后一段作为仓库名；v1.1.0 起若显式传入 `repository`，改取目标仓名（净化后，非法回落平台仓名）
 - 时间戳: 按执行时刻生成，精确到小时（`yyyyMMdd.HH`，与 pre-commit-action 一致）
 - `workflowRunId`: GitCode 取 `ATOMGIT_RUN_ID`，GitHub 取 `GITHUB_RUN_ID`；缺失时用 `manual` 兜底，保证路径层级固定
 - `owner`: **仅多仓模式追加**（`owner` 取自目标仓，净化后）。不同 owner 的同名仓在同一次矩阵运行里会算出相同的仓名 / 时间片 / `workflowRunId` / 文件名，不加该段会写入同一个对象键（后写覆盖先写，两次回调拿到同一份结果）。单仓模式不追加该段，对象键与 v1.0.2 完全一致
@@ -248,9 +248,9 @@ steps:
 - `source_path` 未配置时，默认在工作区（`WORKSPACE` / `GITHUB_WORKSPACE`）下按文件名递归查找源码
 - 源码不可读时静默跳过，不影响上传
 
-## 统一 CI 仓多仓模式（v1.0.3+）
+## 统一 CI 仓多仓模式（v1.1.0+）
 
-默认用法是「一个目标仓、一条流水线」。v1.0.3 起多了第二种用法：**在一个 CI 仓配置一条流水线，用 `strategy.matrix` 并发上传多个目标仓的 SARIF**——每个 job 的上报都归因到它自己的目标仓，而不是 CI 仓。
+默认用法是「一个目标仓、一条流水线」。v1.1.0 起多了第二种用法：**在一个 CI 仓配置一条流水线，用 `strategy.matrix` 并发上传多个目标仓的 SARIF**——每个 job 的上报都归因到它自己的目标仓，而不是 CI 仓。
 
 什么时候用：目标仓很多、希望集中管理扫描范围，且不想每个仓各配一条流水线。
 什么时候不用：只有一两个仓，直接在各仓流水线里上传更简单（单仓模式零改动）。
@@ -313,7 +313,7 @@ jobs:
           codeql database analyze ... --format=sarif-latest --output=reports/scan.sarif
 
       - name: upload-sarif
-        uses: openlibing/upload-sarif-action@v1.0.3
+        uses: openlibing/upload-sarif-action@v1.1.0
         with:
           sarif_file: reports/scan.sarif
           repository: ${{ matrix.repository }}
@@ -348,7 +348,7 @@ jobs:
           echo "sarif_path=reports/${{ matrix.sarif-file }}" >> "$ATOMGIT_OUTPUT"
 
       - name: upload-sarif
-        uses: openlibing/upload-sarif-action@v1.0.3
+        uses: openlibing/upload-sarif-action@v1.1.0
         with:
           sarif_file: ${{ steps.download.outputs.sarif_path }}
           repository: ${{ matrix.repository }}
