@@ -257,7 +257,7 @@ steps:
 
 ### 三个输入
 
-三个输入都**可选**；**判为单仓**（未传 `repository`，且扫描根 origin 不可解析或与流水线仓一致）时全不传，行为与 v1.0.2 完全一致。未传 `repository` 但扫描根 origin 指向另一个仓时会启用**缺省多仓推断**（见「归因规则」第 6 条）——这条路径与 v1.0.2 不同，属预期增强。源码模式示例中插件只传必填参数 `sarif_file`，`repository` / `ref` / `path` 缺省即由扫描根 git 元数据推断目标仓；产物模式无目标仓工作副本，需显式传 `repository` 与 `ref`。
+三个输入都**可选**；**判为单仓**（未传 `repository`，且扫描根 origin 不可解析或与流水线仓一致）时全不传，行为与 v1.0.2 完全一致。未传 `repository` 但扫描根 origin 指向另一个仓时会启用**缺省多仓推断**（见「归因规则」第 6 条）——这条路径与 v1.0.2 不同，属预期增强。源码模式示例中插件只传必填参数 `sarif_file`，`repository` / `ref` / `path` 缺省即由扫描根 git 元数据推断目标仓（需要显式指定时的写法见「源码模式」末尾的可选输入示例）；产物模式无目标仓工作副本，需显式传 `repository` 与 `ref`。
 
 | 输入         | 一句话说明                                                                                             |
 | ------------ | ------------------------------------------------------------------------------------------------------ |
@@ -321,6 +321,18 @@ jobs:
 
 - 用 CodeArts 代码检查时，把最后一步的 `sarif_file` 换成 `codecheck_task_url: ${{ steps.codecheck.outputs.codeCheck_task_url }}` 即可（插件会拉取问题并转 SARIF）。
 - GitHub 侧只有两处不同：`repository` 用 `owner/name` 短写（`actions/checkout` 只接受短写），其余步骤一致。
+
+**需要显式指定可选输入时**（一般不用——上面示例三个输入全缺省即可归因到目标仓；仅当目标仓检出到子目录，或想显式写明目标仓与分支时）：
+
+```yaml
+- name: upload-sarif
+  uses: openlibing/upload-sarif-action@v1.1.0
+  with:
+    sarif_file: reports/scan.sarif
+    repository: ${{ matrix.repository }} # 可选：目标仓，完整 .git URL 或 owner/name 短写
+    ref: ${{ matrix.ref }} # 可选：目标仓分支名（只接受分支名）
+    path: sub/dir # 可选：扫描根，目标仓检出到子目录时才需要
+```
 
 ### 产物模式
 
