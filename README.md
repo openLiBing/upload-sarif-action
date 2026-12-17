@@ -92,21 +92,21 @@ permissions:
 
 ## 输入参数
 
-| 参数               | 说明                                                                                                                                                                                                                                                                                                                         | 必填 | 默认值 |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------ |
-| report_file        | CodeArts 代码检查结果路径：Markdown 报告（`.md/.markdown`）或 CodeArts 原生导出的 SARIF（`.sarif`），支持通配符/目录/逗号分隔多值；不传时可直接走 `codecheck_task_url` + API                                                                                                                                                 | 否   | -      |
-| sarif_file         | 本地任意工具的 SARIF 文件/目录路径（逗号分隔多值，目录自动扫描其中所有 `.sarif` 文件，非递归）                                                                                                                                                                                                                               | 否   | -      |
-| codecheck_task_url | `codecheck_gitcode_v2` 步骤输出的 `codeCheck_task_url`，从中解析 `project_id/task_id/region/jobId`，未显式配置 `project_id/task_id` 时兜底使用                                                                                                                                                                               | 否   | -      |
-| project_id         | CodeArts 项目 ID（可通过 `codecheck_task_url` 自动解析）                                                                                                                                                                                                                                                                     | 否   | -      |
-| task_id            | CodeArts 检查任务 ID（可通过 `codecheck_task_url` 自动解析）                                                                                                                                                                                                                                                                 | 否   | -      |
-| task_name          | CodeArts 检查任务名（可选，仅用于 SARIF 文件名与日志显示；任务定位请使用 `task_id` 或 `codecheck_task_url`）                                                                                                                                                                                                                 | 否   | -      |
-| region             | CodeArts 区域（优先此参数，其次 `codecheck_task_url` 解析，再从环境变量 `CODEARTS_REGION` 等读取，最后默认 `cn-north-4`）                                                                                                                                                                                                    | 否   | -      |
-| category           | 检查结果分类（用户手动传入，不传则为空）                                                                                                                                                                                                                                                                                     | 否   | -      |
-| source_path        | 源码根目录（可选，逗号分隔多个）。SARIF 缺少 `region.snippet` 时按 `uri`+行号读源码补齐；不传则默认在工作区（`WORKSPACE` / `GITHUB_WORKSPACE`）下按文件名查找                                                                                                                                                                | 否   | -      |
-| repository         | 目标仓标识（与 checkout 参数同名；单仓模式可选，统一 CI 仓多仓模式下**必填**）：完整 `.git` URL（GitCode 形态）或 `owner/name` 短写（GitHub 形态）。非空时作为回调 `repoUrl` 与 OBS 路径仓名；缺省沿用平台上下文（单仓行为）。归因时按「主机 + 完整 `owner/repo`」判定工作副本是否就是目标仓，跨主机同名仓不会被误认为同一仓 | 否   | -      |
-| ref                | 目标仓引用（与 checkout 参数同名；单仓模式可选，统一 CI 仓多仓模式下**必填**），**只接受分支名**：平台按分支登记扫描记录，tag / commitId / 未知 ref 不推断所属分支，直接**跳过本次上报**（不上传 OBS、不回调）并告警。缺省时单仓沿用平台上下文，多仓模式取扫描根本地分支（detached HEAD 回落平台分支并告警）                 | 否   | -      |
-| path               | 扫描根目录（可选，与 checkout 参数同名），相对 workspace。缺省为 workspace；用于 git 归因推断、SARIF uri 归一化根与 `source_path` 兜底根                                                                                                                                                                                     | 否   | -      |
-| env_type           | 环境类型：`prod`（正式环境）/ `beta`（测试环境）                                                                                                                                                                                                                                                                             | 否   | `prod` |
+| 参数               | 说明                                                                                                                                                                                                                                                                                   | 必填 | 默认值 |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------ |
+| report_file        | CodeArts 代码检查结果路径：Markdown 报告（`.md/.markdown`）或 CodeArts 原生导出的 SARIF（`.sarif`），支持通配符/目录/逗号分隔多值；不传时可直接走 `codecheck_task_url` + API                                                                                                           | 否   | -      |
+| sarif_file         | 本地任意工具的 SARIF 文件/目录路径（逗号分隔多值，目录自动扫描其中所有 `.sarif` 文件，非递归）                                                                                                                                                                                         | 否   | -      |
+| codecheck_task_url | `codecheck_gitcode_v2` 步骤输出的 `codeCheck_task_url`，从中解析 `project_id/task_id/region/jobId`，未显式配置 `project_id/task_id` 时兜底使用                                                                                                                                         | 否   | -      |
+| project_id         | CodeArts 项目 ID（可通过 `codecheck_task_url` 自动解析）                                                                                                                                                                                                                               | 否   | -      |
+| task_id            | CodeArts 检查任务 ID（可通过 `codecheck_task_url` 自动解析）                                                                                                                                                                                                                           | 否   | -      |
+| task_name          | CodeArts 检查任务名（可选，仅用于 SARIF 文件名与日志显示；任务定位请使用 `task_id` 或 `codecheck_task_url`）                                                                                                                                                                           | 否   | -      |
+| region             | CodeArts 区域（优先此参数，其次 `codecheck_task_url` 解析，再从环境变量 `CODEARTS_REGION` 等读取，最后默认 `cn-north-4`）                                                                                                                                                              | 否   | -      |
+| category           | 检查结果分类（用户手动传入，不传则为空）                                                                                                                                                                                                                                               | 否   | -      |
+| source_path        | 源码根目录（可选，逗号分隔多个）。SARIF 缺少 `region.snippet` 时按 `uri`+行号读源码补齐；不传则默认在工作区（`WORKSPACE` / `GITHUB_WORKSPACE`）下按文件名查找                                                                                                                          | 否   | -      |
+| repository         | 目标仓标识（可选，与 checkout 参数同名）：完整 `.git` URL（GitCode 形态）或 `owner/name` 短写（GitHub 形态）。非空时作为回调 `repoUrl` 与 OBS 路径仓名；缺省沿用平台上下文（单仓行为）。归因时按「主机 + 完整 `owner/repo`」判定工作副本是否就是目标仓，跨主机同名仓不会被误认为同一仓 | 否   | -      |
+| ref                | 目标仓引用（可选，与 checkout 参数同名），**只接受分支名**：平台按分支登记扫描记录，tag / commitId / 未知 ref 不推断所属分支，直接**跳过本次上报**（不上传 OBS、不回调）并告警。缺省时单仓沿用平台上下文，多仓模式取扫描根本地分支（detached HEAD 回落平台分支并告警）                 | 否   | -      |
+| path               | 扫描根目录（可选，与 checkout 参数同名），相对 workspace。缺省为 workspace；用于 git 归因推断、SARIF uri 归一化根与 `source_path` 兜底根                                                                                                                                               | 否   | -      |
+| env_type           | 环境类型：`prod`（正式环境）/ `beta`（测试环境）                                                                                                                                                                                                                                       | 否   | `prod` |
 
 > 至少配置三种数据源之一（`report_file` / `sarif_file` / `codecheck_task_url`+API 参数），可同时配置并存使用。
 >
@@ -257,13 +257,13 @@ steps:
 
 ### 三个输入
 
-统一 CI 仓多仓模式下 `repository` 与 `ref` 为**必填**（每个 job 都要显式声明目标仓与目标分支）；`path` 可选，缺省 `workspace`，目标仓检出到子目录时才写。单仓模式（未传 `repository`，且扫描根 origin 不可解析或与流水线仓一致）下三输入都可缺省，行为与 v1.0.2 完全一致。
+三个输入都**可选**；**判为单仓**（未传 `repository`，且扫描根 origin 不可解析或与流水线仓一致）时全不传，行为与 v1.0.2 完全一致。未传 `repository` 但扫描根 origin 指向另一个仓时会启用**缺省多仓推断**（见「归因规则」第 6 条）——这条路径与 v1.0.2 不同，属预期增强。
 
-| 输入         | 必填         | 一句话说明                                                  |
-| ------------ | ------------ | ----------------------------------------------------------- |
-| `repository` | 多仓模式必填 | 目标仓：完整 `.git` URL，或 `owner/name` 短写               |
-| `ref`        | 多仓模式必填 | 目标仓分支名：**只接受分支名**（tag / commitId 会跳过上报） |
-| `path`       | 否           | 扫描根，缺省 `workspace`；一般不用传，检出到子目录时才写    |
+| 输入         | 一句话说明                                                                                             |
+| ------------ | ------------------------------------------------------------------------------------------------------ |
+| `repository` | 目标仓：完整 `.git` URL，或 `owner/name` 短写；缺省时若扫描根 remote 与平台仓不同，自动取扫描根 remote |
+| `ref`        | 目标仓引用：**只接受分支名**（tag / commitId 会跳过上报）                                              |
+| `path`       | 扫描根，缺省 `workspace`；一般不用传，检出到子目录时才写                                               |
 
 ### 两种形态
 
@@ -316,8 +316,8 @@ jobs:
         uses: openlibing/upload-sarif-action@v1.1.0
         with:
           sarif_file: reports/scan.sarif
-          repository: ${{ matrix.repository }} # 必填：目标仓，完整 .git URL 或 owner/name 短写
-          ref: ${{ matrix.ref }} # 必填：目标仓分支名（只接受分支名）
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.ref }}
 ```
 
 - 用 CodeArts 代码检查时，把最后一步的 `sarif_file` 换成 `codecheck_task_url: ${{ steps.codecheck.outputs.codeCheck_task_url }}` 即可（插件会拉取问题并转 SARIF）。
@@ -349,7 +349,6 @@ jobs:
 
       - name: upload-sarif
         uses: openlibing/upload-sarif-action@v1.1.0
-        # 多仓模式必填：repository 与 ref（产物模式无目标仓工作副本）
         with:
           sarif_file: ${{ steps.download.outputs.sarif_path }}
           repository: ${{ matrix.repository }}
